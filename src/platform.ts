@@ -66,17 +66,33 @@ class Platform {
     window.visualViewport?.addEventListener('resize', () => this.emit());
     window.addEventListener('orientationchange', () => setTimeout(() => this.emit(), 250));
     document.addEventListener('fullscreenchange', () => this.emit());
+
+    // iPhone: документ не должен прокручиваться (иначе касания смещаются относительно холста)
+    const unscroll = () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); this.bounds(); };
+    window.addEventListener('scroll', unscroll, { passive: true });
+    window.visualViewport?.addEventListener('scroll', () => this.bounds(), { passive: true });
+    // запрет масштабирования жестами и двойным касанием (Safari игнорирует user-scalable=no)
+    for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    // границы холста пересчитываются в фазе перехвата — до того, как Phaser переведёт координаты касания
+    for (const ev of ['touchstart', 'pointerdown', 'mousedown']) window.addEventListener(ev, () => this.bounds(), { capture: true, passive: true });
   }
+
+  private boundsListeners: (() => void)[] = [];
+  /** Подписка на «границы холста могли сдвинуться» (прокрутка, масштаб, перед касанием). */
+  onBounds(cb: () => void) { this.boundsListeners.push(cb); }
+  private bounds() { for (const l of this.boundsListeners) l(); }
 
   onResize(cb: () => void) { this.listeners.push(cb); }
   private emit() { for (const l of this.listeners) l(); }
 
   /** Размер области игры в CSS-пикселях. */
   viewport() {
+    // истинный размер — у контейнера игры (position: fixed; inset: 0); visualViewport сжимается при масштабировании
+    const el = document.getElementById('game');
+    const r = el?.getBoundingClientRect();
+    if (r && r.width > 0 && r.height > 0) return { w: Math.round(r.width), h: Math.round(this.tg && !this.tg.isFullscreen && this.tg.viewportStableHeight ? Math.min(r.height, this.tg.viewportStableHeight) : r.height) };
     const vv = window.visualViewport;
-    const w = Math.round(vv ? vv.width : window.innerWidth);
-    const h = Math.round(this.tg && !this.tg.isFullscreen ? (this.tg.viewportStableHeight || window.innerHeight) : (vv ? vv.height : window.innerHeight));
-    return { w, h };
+    return { w: Math.round(vv ? vv.width : window.innerWidth), h: Math.round(vv ? vv.height : window.innerHeight) };
   }
 
   /** Безопасные отступы (вырез, жестовая панель, кнопки Telegram) в CSS-пикселях. */

@@ -14,6 +14,8 @@ export function mockExec(c: (string | number)[]): unknown {
     case 'ZCARD': return zs().size;
     case 'ZREVRANGE': return sorted().slice(Number(c[2]), Number(c[3]) + 1).flatMap(([m, s]) => [m, String(s)]);
     case 'HSET': { if (!h.has(key)) h.set(key, new Map()); for (let i = 2; i < c.length; i += 2) h.get(key)!.set(String(c[i]), String(c[i + 1])); return 1; }
+    case 'SET': kv.set(key, c[2] as never); return 'OK';
+    case 'GET': return kv.has(key) ? kv.get(key) : null;
     case 'HMGET': return c.slice(2).map(f => h.get(key)?.get(String(f)) ?? null);
   }
   throw new Error('unsupported ' + op);

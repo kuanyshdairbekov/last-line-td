@@ -4,9 +4,11 @@ import { ATLAS } from '../assets';
 import { C, FONT } from './theme';
 import { platform } from '../platform';
 import { audio } from '../audio';
+import { diag } from '../diag';
 
 export type Scene = Phaser.Scene;
 const LONG_MS = 420;
+const ARM_MS = 220;   // «взвод» новой кнопки
 
 export function text(scene: Scene, x: number, y: number, str: string, size: number, opts: Partial<Phaser.Types.GameObjects.Text.TextStyle> & { bold?: boolean; display?: boolean } = {}) {
   const { bold, display, ...rest } = opts;
@@ -58,6 +60,9 @@ export class Button extends Phaser.GameObjects.Container {
   private st = { disabled: false, active: false, poor: false, pressed: false, cd: 0 };
   private longTimer?: Phaser.Time.TimerEvent;
   private longFired = false;
+  private born = performance.now();
+  private downId = -1;
+  private downAt = 0;
 
   constructor(scene: Scene, x: number, y: number, public o: ButtonOpts) {
     super(scene, x, y);
@@ -91,14 +96,19 @@ export class Button extends Phaser.GameObjects.Container {
 
     this.zone = scene.add.zone(0, 0, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
     this.add(this.zone);
-    this.zone.on('pointerdown', () => {
+    this.zone.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.st.disabled && !o.onLong) return;
-      this.st.pressed = true; this.longFired = false; this.draw();
+      // кнопка, появившаяся только что (например, после касания по карте), не ловит то же самое касание
+      if (performance.now() - this.born < ARM_MS) return;
+      this.st.pressed = true; this.longFired = false; this.downId = p.id; this.downAt = performance.now(); this.draw();
       if (o.onLong) this.longTimer = scene.time.delayedCall(LONG_MS, () => { this.longFired = true; platform.haptic('select'); o.onLong!(); });
     });
-    this.zone.on('pointerup', () => {
-      const was = this.st.pressed; this.cancel();
+    this.zone.on('pointerup', (p: Phaser.Input.Pointer) => {
+      // нажатие засчитывается только тем же пальцем и не позже чем через 1,5 с
+      // отменённое системой касание (жест у края экрана) — не нажатие
+      const was = this.st.pressed && p.id === this.downId && performance.now() - this.downAt < 1500 && !p.wasCanceled; this.cancel();
       if (was && !this.longFired && !this.st.disabled && o.onTap) {
+        diag('tap', { btn: o.label || o.icon || o.image, x: Math.round(p.x), y: Math.round(p.y), id: p.id });
         if (o.sound !== false) audio.play('click');
         platform.haptic('select');
         o.onTap();

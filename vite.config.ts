@@ -9,7 +9,7 @@ function devApi(): Plugin {
     configureServer(server) {
       process.env.LLT_DEV_MOCK = '1';
       server.middlewares.use(async (req, res, next) => {
-        const m = req.url?.match(/^\/api\/(score|leaderboard)(\?.*)?$/);
+        const m = req.url?.match(/^\/api\/(score|leaderboard|diag)(\?.*)?$/);
         if (!m) return next();
         try {
           const mod = await server.ssrLoadModule(`/api/${m[1]}.ts`) as Record<string, (r: Request) => Promise<Response>>;

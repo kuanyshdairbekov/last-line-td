@@ -9,6 +9,8 @@ import { Sim, stat, type Tower, type Enemy } from '../game/sim';
 import { ImagePool, TextPool } from '../render/pool';
 import { audio } from '../audio';
 import { platform } from '../platform';
+import { diag } from '../diag';
+import { snapshot, writeSave, readSave, clearSave, restore, type SaveData } from '../game/save';
 import { settings } from '../settings';
 import { layout, LAYOUT_EVENT } from '../layout';
 import type { UIScene } from './UIScene';
@@ -42,7 +44,7 @@ export class GameScene extends Phaser.Scene {
   private bannerBg!: Phaser.GameObjects.Image;
   private bannerTitle!: Phaser.GameObjects.Text;
   private bannerSub!: Phaser.GameObjects.Text;
-  private press: { x: number; y: number; t: number; timer?: Phaser.Time.TimerEvent; long: boolean; moved: boolean; aiming: boolean } | null = null;
+  private press: { id: number; x: number; y: number; t: number; timer?: Phaser.Time.TimerEvent; long: boolean; moved: boolean; aiming: boolean } | null = null;
 
   constructor() { super('game'); }
   private get ui() { return this.scene.get('ui') as UIScene; }
@@ -65,8 +67,11 @@ export class GameScene extends Phaser.Scene {
       sfx: n => { audio.play(n); this.hapticFor(n); },
       ui: () => { /* интерфейс обновляется каждый кадр */ },
       message: t => this.ui.toast(t),
-      end: won => this.ui.showEnd(won)
+      end: won => { clearSave(); this.ui.showEnd(won); }
     });
+    // продолжение сохранённой партии
+    if (this.resumeData) { restore(this.sim, this.resumeData); diag('resume-save', { wave: this.resumeData.wave, towers: this.resumeData.towers.length }); }
+    this.resumeData = null; this.saveKey = '';
 
     this.fitCamera();
     const relayout = () => this.fitCamera();
@@ -118,11 +123,12 @@ export class GameScene extends Phaser.Scene {
   private onDown(p: Phaser.Input.Pointer) {
     const S = this.sim.S;
     const { inside, h } = this.toWorld(p);
+    diag('map-down', { x: Math.round(p.x), y: Math.round(p.y), c: h.c, r: h.r, inside, touch: p.wasTouch, id: p.id });
     if (!inside) return;
     this.ui.hideTip();
     if (p.rightButtonDown()) { S.build = null; S.cast = null; S.sel = null; this.pending = null; return; }
     if (S.over || S.dying > 0 || S.paused) return;
-    this.press = { x: p.x, y: p.y, t: this.time.now, long: false, moved: false, aiming: S.cast === 'meteor' };
+    this.press = { id: p.id, x: p.x, y: p.y, t: this.time.now, long: false, moved: false, aiming: S.cast === 'meteor' };
     if (S.cast === 'meteor') { this.hover = h; return; }
     // долгое нажатие: информация о враге
     this.press.timer = this.time.delayedCall(LONG_MS, () => {
@@ -133,10 +139,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onUp(p: Phaser.Input.Pointer) {
-    const pr = this.press; this.press = null;
-    if (!pr) return;
+    const pr = this.press;
+    if (!pr || pr.id !== p.id) return;   // отпускание другого пальца — не наше касание
+    this.press = null;
     pr.timer?.remove();
     const S = this.sim.S, { inside, h } = this.toWorld(p);
+    diag('map-up', { x: Math.round(p.x), y: Math.round(p.y), c: h.c, r: h.r, inside, cancel: p.wasCanceled, id: p.id });
+    if (p.wasCanceled) return;   // отменённое системой касание (жест у края экрана) — не нажатие
     if (pr.aiming) { if (inside && S.cast === 'meteor') this.sim.castMeteor(h.px, h.py); if (p.wasTouch) this.hover = null; return; }
     if (pr.long || !inside || S.over || S.dying > 0) return;
     if (pr.moved && p.wasTouch) return;
@@ -172,11 +181,26 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  restartGame() { this.scene.restart(); }
+  restartGame() { clearSave(); this.scene.restart(); }
   toMenu() { this.scene.stop('ui'); this.scene.start('menu'); }
+
+  private resumeData: SaveData | null = null;
+  private saveKey = '';
+  init(data: { resume?: boolean }) { this.resumeData = data?.resume ? readSave() : null; }
+
+  /** Между волнами состояние сохраняется при каждом изменении (постройка, улучшение, продажа). */
+  private autosave() {
+    const S = this.sim.S;
+    if (S.active || S.over || S.dying > 0 || S.wave < 1) return;
+    const key = `${S.wave}|${S.gold}|${S.lives}|${S.towers.map(t => `${t.c},${t.r},${t.level},${t.mode}`).join(';')}`;
+    if (key === this.saveKey) return;
+    this.saveKey = key;
+    writeSave(snapshot(this.sim));
+  }
 
   update(_time: number, delta: number) {
     const S = this.sim.S;
+    this.autosave();
     // музыка босса на волнах с демон-лордом
     const bossWave = S.active && S.wave % 5 === 0 && !S.over;
     if (bossWave !== this.bossMusic) { this.bossMusic = bossWave; audio.playMusic(bossWave ? 'music_boss' : 'music_battle', 0.3, this); }

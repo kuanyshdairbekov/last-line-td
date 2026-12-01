@@ -1,9 +1,13 @@
-/* Игра занимает весь экран; интерфейс рисуется внутри Phaser. */
+/* Игра занимает весь экран; интерфейс рисуется внутри Phaser.
+   position: fixed на html/body — иначе Safari на iPhone прокручивает документ, пряча адресную строку,
+   и касания смещаются относительно холста. */
 html, body {
-  margin: 0; height: 100%; overflow: hidden;
+  position: fixed; inset: 0;
+  margin: 0; width: 100%; height: 100%; overflow: hidden;
   background: #130d24; color: #f6f0ff;
   font-family: Nunito, "M PLUS Rounded 1c", system-ui, sans-serif;
   overscroll-behavior: none;
+  touch-action: none;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none; user-select: none;
@@ -11,7 +15,6 @@ html, body {
 }
 #game {
   position: fixed; inset: 0;
-  width: 100vw; height: 100vh; height: 100dvh;
   touch-action: none;
 }
 #game canvas { display: block; touch-action: none; outline: none; }

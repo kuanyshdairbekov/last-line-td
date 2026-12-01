@@ -9,6 +9,7 @@ import { layout } from '../layout';
 import { audio } from '../audio';
 import { Button, text } from './widgets';
 import { fetchBoard, playerName, hasName, setPlayerName, validName, errorText } from '../net/leaderboard';
+import { sendReport } from '../diag';
 
 type Scene = Phaser.Scene;
 export const BEST_KEY = 'last-line-best';
@@ -21,6 +22,7 @@ export function openSettings(scene: Scene, onClose?: () => void) {
   if (platform.touch || platform.inTelegram) m.toggle('Вибрация', 'vibro', platform.vibration, v => { platform.setVibration(v); if (v) platform.haptic('medium'); });
   m.choice<Quality>('Графика', 'info', [{ value: 'high', label: 'Высокая' }, { value: 'low', label: 'Экономная' }], settings.quality, v => settings.set({ quality: v }));
   if (platform.fullscreenAvailable) m.toggle('Полный экран', 'fs', platform.isFullscreen, () => platform.toggleFullscreen());
+  m.buttons([{ label: 'Сообщить об ошибке', icon: 'flag', onTap: () => openReport(scene, { from: 'settings' }) }]);
   m.buttons([{ label: 'Сбросить рекорд', icon: 'restart', onTap: () => confirm(scene, 'Сбросить рекорд?', `Лучший результат (волна ${bestWave()}) будет удалён.`, 'Сбросить', () => { try { localStorage.removeItem(BEST_KEY); } catch { /* ignore */ } }) }]);
   return m.open();
 }
@@ -130,8 +132,26 @@ export function openInstallHint(scene: Scene, onClose?: () => void) {
   return m.open();
 }
 
-export function confirm(scene: Scene, title: string, body: string, okLabel: string, onOk: () => void) {
-  const m = new Modal(scene, { title, subtitle: body, titleColor: C.rose, depth: 200 });
+/** Отправка журнала диагностики; игрок получает короткий код, который сообщает разработчику. */
+export function openReport(scene: Scene, extra: Record<string, unknown> = {}, onClose?: () => void) {
+  const u = layout().u;
+  const m = new Modal(scene, { title: 'Сообщить об ошибке', onClose: onClose || (() => { /* закрыть */ }), depth: 220 });
+  m.paragraph('Отправляем разработчику журнал последних касаний и размеры экрана. Личные данные не передаются.', { color: C.muted });
+  let codeT: Phaser.GameObjects.Text | null = null;
+  m.custom(Math.round(64 * u), (c, x, y, w) => {
+    codeT = text(scene, x + w / 2, y + 4, 'Отправка…', 26 * u, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 5 }).setOrigin(0.5, 0);
+    c.add(codeT);
+  });
+  m.paragraph('Пришлите этот код вместе с описанием: что нажимали и что произошло.', { size: 12, color: C.muted });
+  m.open();
+  sendReport(extra)
+    .then(code => { if (codeT?.scene) codeT.setText(`Код: ${code}`); })
+    .catch(e => { if (codeT?.scene) codeT.setText(errorText(e)).setFontSize(Math.round(14 * u)).setColor(C.danger); });
+  return m;
+}
+
+export function confirm(scene: Scene, title: string, body: string, okLabel: string, onOk: () => void, onClose?: () => void) {
+  const m = new Modal(scene, { title, subtitle: body, titleColor: C.rose, depth: 200, onClose });
   m.buttons([
     { label: okLabel, primary: true, onTap: () => { m.close(); onOk(); } },
     { label: 'Отмена', onTap: () => m.close() }

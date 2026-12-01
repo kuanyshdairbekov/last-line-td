@@ -8,7 +8,8 @@ import { Button, text } from '../ui/widgets';
 import { C, FONT } from '../ui/theme';
 import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
 import { flushPending } from '../net/leaderboard';
-import { openSettings, openAbout, openLeaderboard, openInstallHint, bestWave } from '../ui/screens';
+import { openSettings, openAbout, openLeaderboard, openInstallHint, confirm, bestWave } from '../ui/screens';
+import { readSave, clearSave } from '../game/save';
 
 interface Heroine { img: Phaser.GameObjects.Image; baseY: number; ph: number; }
 
@@ -39,7 +40,7 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.fadeIn(this.intro ? 450 : 200, 19, 13, 36);
   }
 
-  start() { if (this.modalOpen) return; audio.play('click'); platform.haptic('medium'); this.scene.start('game'); }
+  start(resume = false) { if (this.modalOpen) return; audio.play('click'); platform.haptic('medium'); this.scene.start('game', { resume }); }
 
   private modal(open: (s: Phaser.Scene, onClose: () => void) => unknown) {
     this.modalOpen = true;
@@ -102,12 +103,17 @@ export class MenuScene extends Phaser.Scene {
 
     // кнопки разделов
     const bw = wide ? Math.min(280 * u, S.w * 0.34) : Math.min(300 * u, S.w - 40);
-    const bh = Math.max(46, (wide ? Math.min(52 * u, S.h / 7.4) : 52 * u)), gap = 10 * u;
+    const save = readSave();
+    const nItems = save ? 5 : 4;
+    const bh = Math.max(44, Math.min(52 * u, (S.h - 30 * u) / (nItems * 1.22))), gap = Math.min(10 * u, bh * 0.2);
     const bx = wide ? S.x + S.w * 0.6 + (S.w * 0.4 - bw) / 2 : S.x + (S.w - bw) / 2;
-    const total = 4 * bh + 3 * gap;
+    const total = nItems * bh + (nItems - 1) * gap;
     const by = wide ? S.y + (S.h - total) / 2 - 10 * u : Math.min(S.y + S.h - total - 70 * u, hy + 70 * u);
     const items: { label: string; icon: string; primary?: boolean; on: () => void }[] = [
-      { label: 'Играть', icon: 'play', primary: true, on: () => this.start() },
+      ...(save ? [
+        { label: `Продолжить · волна ${save.wave}`, icon: 'play', primary: true, on: () => this.start(true) },
+        { label: 'Новая игра', icon: 'restart', on: () => this.modal((sc, close) => confirm(sc, 'Начать новую игру?', `Сохранённая партия (волна ${save.wave}) будет удалена.`, 'Начать', () => { clearSave(); this.start(); }, close)) }
+      ] : [{ label: 'Играть', icon: 'play', primary: true, on: () => this.start() }]),
       { label: 'Лидерборд', icon: 'flag', on: () => this.modal(openLeaderboard) },
       { label: 'Настройки', icon: 'menu', on: () => this.modal(openSettings) },
       { label: 'Об игре', icon: 'info', on: () => this.modal(openAbout) }
