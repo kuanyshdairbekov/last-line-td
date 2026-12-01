@@ -61,7 +61,14 @@ export function weekKey(d = new Date()) {
   return `${t.getUTCFullYear()}-W${String(wk).padStart(2, '0')}`;
 }
 
-export const KEYS = { all: 'lb:all', week: (w = weekKey()) => `lb:w:${w}`, player: (id: string) => `p:${id}`, rate: (ip: string) => `rl:${ip}` };
+// у превью и локальной разработки свой префикс — их тестовые данные не попадают в настоящий рейтинг (база общая)
+const NS = () => (process.env.VERCEL_ENV === 'production' ? '' : `${process.env.VERCEL_ENV || 'dev'}:`);
+export const KEYS = {
+  get all() { return `${NS()}lb:all`; },
+  week: (w = weekKey()) => `${NS()}lb:w:${w}`,
+  player: (id: string) => `${NS()}p:${id}`,
+  rate: (ip: string) => `${NS()}rl:${ip}`
+};
 
 export const isId = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9-]{8,40}$/i.test(s);
 
