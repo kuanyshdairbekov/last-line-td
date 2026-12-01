@@ -23,15 +23,17 @@ export async function POST(req: Request): Promise<Response> {
 
   // не больше 12 отправок в минуту с одного адреса
   const rk = KEYS.rate(clientIp(req));
-  const [count] = await redis([['INCR', rk], ['EXPIRE', rk, 60, 'NX']]);
+  const [count, , prev] = await redis([['INCR', rk], ['EXPIRE', rk, 60, 'NX'], ['ZSCORE', KEYS.all, id]]);
   if (Number(count) > 12) return json({ error: 'rate-limited' }, 429);
 
   const s = Math.round(score), wk = KEYS.week();
+  // детали (волна, победа) — от лучшей партии; имя обновляется всегда
+  const record = prev === null || prev === undefined || s >= Number(prev);
   const res = await redis([
     ['ZADD', KEYS.all, 'GT', s, id],
     ['ZADD', wk, 'GT', s, id],
     ['EXPIRE', wk, 60 * 60 * 24 * 45],
-    ['HSET', KEYS.player(id), 'name', name, 'wave', wave, 'kills', Math.round(kills), 'won', won ? 1 : 0, 'at', Date.now()],
+    record ? ['HSET', KEYS.player(id), 'name', name, 'wave', wave, 'kills', Math.round(kills), 'won', won ? 1 : 0, 'at', Date.now()] : ['HSET', KEYS.player(id), 'name', name],
     ['ZREVRANK', KEYS.all, id],
     ['ZREVRANK', wk, id],
     ['ZSCORE', KEYS.all, id],
