@@ -28,6 +28,7 @@ export class BootScene extends Phaser.Scene {
     this.load.setPath('assets/');
     this.load.multiatlas(ATLAS, 'sprites/atlas.json', 'assets/sprites/'); // путь картинок не наследует setPath
     this.load.image(BG, 'sprites/background.png');
+    this.load.image('keyart', 'art/keyart.webp');
     this.load.setPath('');
     for (const k of TKEYS) this.load.image(`icon_tower_${k}`, icon.tower(k));
     for (const k of EORDER) this.load.image(`icon_enemy_${k}`, icon.enemy(k));
@@ -39,6 +40,7 @@ export class BootScene extends Phaser.Scene {
   private drawSplash() {
     const L = layout(), cx = L.cssW / 2, cy = L.cssH / 2 - 20 * L.u, s = Math.min(1.4, Math.min(L.cssW, L.cssH) / 360);
     const res = L.dpr * 1.25;
+    if (this.textures.exists('studio_logo')) { this.drawLogoSplash(); return; }
     // эмблема: ромб с монограммой и кружащимися лепестками
     const emblem = this.add.container(cx, cy - 36 * s);
     const g = this.add.graphics();
@@ -73,6 +75,27 @@ export class BootScene extends Phaser.Scene {
 
     // тонкая полоса загрузки внизу
     const bw = Math.min(220, L.cssW * 0.5), by = L.safe.y + L.safe.h - 26 * L.u;
+    const bar = this.add.graphics().setName('bar');
+    this.load.off('progress');
+    this.load.on('progress', (p: number) => {
+      bar.clear();
+      bar.fillStyle(0x2f2360, 1).fillRoundedRect(cx - bw / 2, by, bw, 4, 2);
+      bar.fillStyle(0xff8fc0, 1).fillRoundedRect(cx - bw / 2, by, Math.max(4, bw * p), 4, 2);
+    });
+  }
+
+  /** Заставка с логотипом студии (загружен в PrebootScene). */
+  private drawLogoSplash() {
+    const L = layout(), cx = L.cssW / 2, S = L.safe;
+    const glow = this.add.circle(cx, S.y + S.h * 0.44, Math.min(S.w, S.h) * 0.42, 0xff8fc0, 0.1);
+    const logo = this.add.image(cx, S.y + S.h * 0.44, 'studio_logo');
+    const k = Math.min(S.w * 0.7 / logo.width, S.h * 0.68 / logo.height);
+    logo.setScale(k * 0.8).setAlpha(0);
+    this.tweens.add({ targets: logo, scale: k, alpha: 1, duration: 650, ease: 'Back.Out' });
+    this.tweens.add({ targets: glow, scale: { from: 0.9, to: 1.08 }, alpha: { from: 0.06, to: 0.14 }, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    const presents = this.add.text(cx, logo.y + logo.height * k / 2 + 10 * L.u, 'представляет', { fontFamily: FONT.body, fontSize: `${Math.round(13 * L.u)}px`, fontStyle: '700', color: '#b6a9da' }).setOrigin(0.5, 0).setResolution(L.dpr * 1.25).setAlpha(0);
+    this.tweens.add({ targets: presents, alpha: 1, delay: 700, duration: 500 });
+    const bw = Math.min(220, L.cssW * 0.5), by = S.y + S.h - 22 * L.u;
     const bar = this.add.graphics().setName('bar');
     this.load.off('progress');
     this.load.on('progress', (p: number) => {

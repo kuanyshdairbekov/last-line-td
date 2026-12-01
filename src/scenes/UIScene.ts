@@ -6,7 +6,7 @@ import { stat, waveComp, type Enemy, type State } from '../game/sim';
 import { layout, cssCamera, worldToScreen, LAYOUT_EVENT, type Rect } from '../layout';
 import { platform } from '../platform';
 import { audio } from '../audio';
-import { Button, Stat, text, panel, iconImg } from '../ui/widgets';
+import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
 import { C } from '../ui/theme';
 import { openSettings, openHowTo, confirm, BEST_KEY } from '../ui/screens';
 import type { GameScene } from './GameScene';
@@ -204,7 +204,7 @@ export class UIScene extends Phaser.Scene {
     const lbl = text(this, 8, h / 2, 'След.:', 11 * u, { color: C.muted }).setOrigin(0, 0.5); cont.add(lbl);
     x = 14 + lbl.width;
     for (const k of items) {
-      cont.add(this.add.image(x + h / 2, h / 2, `icon_enemy_${k}`).setDisplaySize(h * 1.05, h * 1.05));
+      cont.add(fitImage(this.add.image(x + h / 2, h / 2, `icon_enemy_${k}`), h * 1.1, h * 1.1));
       const t = text(this, x + h + 1, h / 2, `×${c[k]}`, 11.5 * u, { display: true }).setOrigin(0, 0.5); cont.add(t);
       x += h + t.width + 7;
     }

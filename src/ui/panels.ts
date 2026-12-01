@@ -113,7 +113,9 @@ export class Modal {
   paragraph(str: string, opts: { size?: number; color?: string; align?: 'left' | 'center'; display?: boolean } = {}) {
     const u = this.u, size = (opts.size ?? 13) * u;
     // высоту узнаём, отрисовав текст заранее под максимальную ширину
-    const probe = text(this.scene, 0, 0, str, size, { bold: false, wordWrap: { width: this.contentW() }, lineSpacing: 3, align: opts.align || 'center' });
+    // ширина — по самой узкой возможной колонке (панель может разложиться в две), чтобы текст не наезжал на соседей
+    const L = layout(), narrowW = Math.min(this.contentW(), Math.min(300 * u, (L.safe.w - 60 - 8 * u) / 2));
+    const probe = text(this.scene, 0, 0, str, size, { bold: !!opts.display, display: opts.display, wordWrap: { width: narrowW }, lineSpacing: 3, align: opts.align || 'center' });
     const h = probe.height; probe.destroy();
     this.rows.push({ h, full: true, build: (c, x, y, w) => {
       const t = text(this.scene, opts.align === 'left' ? x : x + w / 2, y, str, size, { bold: !!opts.display, display: opts.display, color: opts.color || C.fg, wordWrap: { width: w }, lineSpacing: 3, align: opts.align || 'center' }).setOrigin(opts.align === 'left' ? 0 : 0.5, 0);

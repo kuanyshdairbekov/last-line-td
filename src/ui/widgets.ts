@@ -16,6 +16,9 @@ export function text(scene: Scene, x: number, y: number, str: string, size: numb
   }).setResolution(platform.dpr * 1.25);
 }
 
+/** Вписывает картинку в рамку w×h с сохранением пропорций. */
+export function fitImage(im: Phaser.GameObjects.Image, w: number, h: number) { const k = Math.min(w / im.width, h / im.height); return im.setScale(k); }
+
 /** Иконка из атласа заданного размера (CSS px). */
 export function iconImg(scene: Scene, x: number, y: number, name: string, size: number, tint?: number) {
   const im = scene.add.image(x, y, ATLAS, `ui_${name}`);
@@ -66,7 +69,7 @@ export class Button extends Phaser.GameObjects.Container {
     let ix = w / 2, iy = h / 2;
     if (lay === 'row') ix = 8 + isz / 2;
     if (lay === 'column') iy = h * 0.42;
-    if (o.image) { this.icon = scene.add.image(ix, iy, o.image).setDisplaySize(isz * 1.15, isz * 1.15); this.add(this.icon); }
+    if (o.image) { this.icon = fitImage(scene.add.image(ix, iy, o.image), isz * 1.15, isz * 1.15); this.add(this.icon); }
     else if (o.icon) { this.icon = iconImg(scene, ix, iy, o.icon, isz, o.iconTint); this.add(this.icon); }
     const ls = o.labelSize ?? Math.max(11, Math.min(16, h * 0.3));
     if (o.label) {

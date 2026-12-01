@@ -3,7 +3,10 @@ import { G, INK, TAU, circ, ell, rr, ol, fo, star4, burst, runeCircle, mkRnd } f
 import { W, H, CELL, ROWS, COLS, OBST, FORT } from '../../src/game/data';
 import { segs, posAt, TOTAL } from '../../src/game/path';
 
-export function background(g: G) {
+/** Спрайты декора (ИИ-арт). Если не переданы — рисуется векторный декор. */
+export interface Decor { sakura_big: CanvasImageSource; sakura_small: CanvasImageSource; lantern: CanvasImageSource; boulder: CanvasImageSource; rocks: CanvasImageSource; }
+
+export function background(g: G, decor?: Decor) {
   const rnd = mkRnd(11);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     g.fillStyle = (r + c) % 2 ? '#98d98f' : '#a2e096';
@@ -65,8 +68,21 @@ export function background(g: G) {
     g.beginPath(); g.moveTo(x - 9, y - 9); g.lineTo(x, y - 16); g.lineTo(x + 9, y - 9); g.closePath(); fo(g, '#a49cd0', 1);
     g.fillStyle = '#ffd36a'; circ(g, x, y - 16.5, 1.4);
   }
-  let ri = 0;
-  OBST.forEach(function (o) {
+  // ИИ-декор: тень + спрайт, нижний край — у нижней части клетки
+  function sprite(img: CanvasImageSource & { width: number; height: number }, x: number, y: number, w: number) {
+    const h = w * img.height / img.width;
+    g.fillStyle = 'rgba(60,30,90,.28)'; ell(g, x + 2, y + 12, w * 0.42, w * 0.16);
+    g.drawImage(img, x - w / 2, y + 15 - h, w, h);
+  }
+  let ri = 0, ti = 0;
+  if (decor) {
+    OBST.forEach(function (o) {
+      const x = o[1] * CELL + CELL / 2, y = o[2] * CELL + CELL / 2;
+      if (o[0] === 't') { const big = ti++ % 3 !== 1; sprite((big ? decor.sakura_big : decor.sakura_small) as never, x, y, big ? 46 : 40); }
+      else if (ri++ % 2) sprite(decor.lantern as never, x, y, 20);
+      else sprite((ri % 4 === 1 ? decor.boulder : decor.rocks) as never, x, y, 36);
+    });
+  } else OBST.forEach(function (o) {
     const x = o[1] * CELL + CELL / 2, y = o[2] * CELL + CELL / 2;
     if (o[0] === 't') sakura(x, y); else { if (ri++ % 2) lantern(x, y); else rock(x, y); }
   });

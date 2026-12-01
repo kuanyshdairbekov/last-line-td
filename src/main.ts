@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
+import { PrebootScene } from './scenes/PrebootScene';
 import { BootScene } from './scenes/BootScene';
 import { BackdropScene } from './scenes/BackdropScene';
 import { MenuScene } from './scenes/MenuScene';
@@ -29,7 +30,7 @@ async function start() {
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / L.dpr },
     input: { keyboard: false, activePointers: 3, touch: { capture: true } },
     render: { antialias: true, powerPreference: 'high-performance' },
-    scene: [BootScene, BackdropScene, MenuScene, GameScene, UIScene]
+    scene: [PrebootScene, BootScene, BackdropScene, MenuScene, GameScene, UIScene]
   });
 
   // любое изменение экрана: поворот, панель браузера, полный экран, безопасные зоны Telegram

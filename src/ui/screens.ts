@@ -5,6 +5,7 @@ import { settings, VERSION, STUDIO, AUTHOR, type Quality } from '../settings';
 import { platform } from '../platform';
 import { MAXW } from '../game/data';
 import { C } from './theme';
+import { layout } from '../layout';
 
 type Scene = Phaser.Scene;
 export const BEST_KEY = 'last-line-best';
@@ -23,7 +24,10 @@ export function openSettings(scene: Scene, onClose?: () => void) {
 
 export function openAbout(scene: Scene, onClose?: () => void) {
   const m = new Modal(scene, { title: 'Об игре', subtitle: 'Последний рубеж · 最後の砦', onClose: onClose || (() => { /* закрыть */ }) });
-  m.paragraph(`Студия\n${STUDIO}`, { display: true, color: C.gold });
+  if (scene.textures.exists('studio_logo')) {
+    const lh = Math.round(92 * layout().u);
+    m.custom(lh, (c, x, y, w) => { const im = scene.add.image(x + w / 2, y, 'studio_logo').setOrigin(0.5, 0); im.setScale(lh / im.height); c.add(im); });
+  } else m.paragraph(`Студия\n${STUDIO}`, { display: true, color: C.gold });
   m.paragraph(`Автор проекта\n${AUTHOR}`, { display: true, color: C.pink });
   m.paragraph('Аниме tower defense: героини-защитницы, монстры из японского фольклора и замок, который нужно удержать 30 волн.', { color: C.muted });
   m.paragraph(`Версия ${VERSION} · Phaser 4\nШрифты: Rubik, Nunito, M PLUS Rounded 1c (SIL OFL)\n© 2026 ${STUDIO}`, { size: 11.5, color: C.muted });

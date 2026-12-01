@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ATLAS, hex } from '../assets';
-import { RUNE_FRAMES, TOWER_FRAMES, TKEYS, TOWERS, MAXW } from '../game/data';
+import { RUNE_FRAMES, TKEYS, TOWERS, MAXW } from '../game/data';
 import { audio } from '../audio';
 import { platform } from '../platform';
 import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
@@ -9,7 +9,7 @@ import { C, FONT } from '../ui/theme';
 import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
 import { openSettings, openAbout, openLeaderboard, bestWave } from '../ui/screens';
 
-interface Heroine { base: Phaser.GameObjects.Image; rune: Phaser.GameObjects.Image; body: Phaser.GameObjects.Image; wpn?: Phaser.GameObjects.Image; crystal?: Phaser.GameObjects.Image; type: string; }
+interface Heroine { img: Phaser.GameObjects.Image; baseY: number; ph: number; }
 
 /** Главное меню: название, героини, кнопки разделов. При первом входе — анимированное вступление. */
 export class MenuScene extends Phaser.Scene {
@@ -52,41 +52,44 @@ export class MenuScene extends Phaser.Scene {
     const wide = L.cssW > L.cssH * 1.15;
     const k = Math.min(S.w / 640, S.h / 400);
 
-    // фоновые руны
-    const rc = { x: S.x + S.w * (wide ? 0.32 : 0.5), y: S.y + S.h * (wide ? 0.5 : 0.3) };
-    this.runeA = this.add.image(rc.x, rc.y, ATLAS, 'rune_meteor_a_0').setScale(0.9 * k * 1.3).setTint(0xff9ad0).setAlpha(0.35);
-    this.runeB = this.add.image(rc.x, rc.y, ATLAS, 'rune_meteor_b_0').setScale(0.9 * k * 1.3).setTint(0xffe9a8).setAlpha(0.3);
+    // ключевой арт на весь экран + затемнение под текстом и кнопками
+    const ka = this.add.image(L.cssW / 2, L.cssH / 2, 'keyart');
+    ka.setScale(Math.max(L.cssW / ka.width, L.cssH / ka.height));
+    const shade = this.add.graphics();
+    if (wide) {
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0.55, 0, 0.75, 0.2); shade.fillRect(0, 0, L.cssW * 0.62, L.cssH);
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0, 0.7, 0, 0.7); shade.fillRect(L.cssW * 0.5, 0, L.cssW * 0.5, L.cssH);
+    } else {
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0.5, 0.5, 0.85, 0.85); shade.fillRect(0, 0, L.cssW, L.cssH);
+    }
+    this.runeA = undefined; this.runeB = undefined;
+    void k;
 
     // название и героини: слева в альбомной ориентации, сверху в портретной
     const artW = wide ? S.w * 0.6 : S.w, artX = S.x, artCx = artX + artW / 2;
     const big = Math.min(50 * u, artW / 10.5);
-    const titleY = wide ? S.y + S.h * 0.25 : S.y + S.h * 0.13;
+    const titleY = wide ? S.y + S.h * 0.2 : S.y + S.h * 0.11;
     const jp = text(this, artCx, titleY - big * 0.62, '最後の砦', big * 0.42, { color: C.pink, stroke: '#2a1a3d', strokeThickness: 5, fontFamily: FONT.jp }).setOrigin(0.5, 1);
     const title = text(this, artCx, titleY, 'ПОСЛЕДНИЙ РУБЕЖ', big, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 8 }).setOrigin(0.5);
     if (title.width > artW - 24 * u) title.setFontSize(Math.floor(big * (artW - 24 * u) / title.width));
     const best = bestWave();
     const tag = text(this, artCx, titleY + big * 0.66, best ? `Лучший результат: волна ${best} из ${MAXW}` : `Удержите замок 30 волн осады`, 14 * u, { bold: false, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0);
 
-    // героини на платформах
+    // героини (ИИ-арт), слегка покачиваются
     this.heroines = [];
-    const hy = wide ? S.y + S.h * 0.68 : S.y + S.h * 0.38;
-    const hs = Math.min(wide ? S.h * 0.25 : S.w * 0.21, 140 * u) / 132;   // кадр героини ~132 px текстуры в высоту
-    const spacing = Math.min(artW / 4.6, 120 * u);
+    const hh = Math.min(wide ? S.h * 0.38 : S.h * 0.24, 220 * u);
+    const hy = wide ? S.y + S.h * 0.66 : S.y + S.h * 0.34;
+    const spacing = Math.min(artW / 4.2, hh * 0.8);
     TKEYS.forEach((t, i) => {
-      const x = artCx + (i - 1.5) * spacing, y = hy + Math.abs(i - 1.5) * -8 * u;
-      const col = hex(TOWERS[t].color);
-      const h: Heroine = {
-        type: t,
-        base: this.add.image(x, y, ATLAS, `t_base_${t}_3`).setScale(hs),
-        rune: this.add.image(x, y, ATLAS, 't_rune_0').setScale(hs).setTint(col).setAlpha(0.8),
-        body: this.add.image(x, y, ATLAS, `t_body_${t}_3_0`).setScale(hs).setFlipX(i >= 2)
-      };
-      if (t === 'frost') h.crystal = this.add.image(x + (i >= 2 ? -13 : 13) * hs * 2, y - 8 * hs * 2, ATLAS, 't_crystal').setScale(hs);
-      else h.wpn = this.add.image(x, y - 2 * hs * 2, ATLAS, `t_wpn_${t}_3_0`).setScale(hs).setRotation(i >= 2 ? Math.PI + 0.35 : -0.35);
-      this.heroines.push(h);
+      const x = artCx + (i - 1.5) * spacing, y = hy + Math.abs(i - 1.5) * -10 * u;
+      const glow = this.add.ellipse(x, y + hh * 0.46, hh * 0.62, hh * 0.13, hex(TOWERS[t].color), 0.35);
+      const img = this.add.image(x, y, `icon_tower_${t}`);
+      img.setScale(hh / img.height);
+      this.heroines.push({ img, baseY: y, ph: i * 1.3 });
       if (this.intro) {
-        const objs = [h.base, h.rune, h.body, h.wpn, h.crystal].filter(Boolean) as Phaser.GameObjects.Image[];
-        objs.forEach(o => { const ty = o.y; o.setAlpha(0).setY(ty + 30 * u); this.tweens.add({ targets: o, y: ty, alpha: o === h.rune ? 0.8 : 1, delay: 500 + i * 110, duration: 500, ease: 'Back.Out' }); });
+        img.setAlpha(0).setY(y + 34 * u); glow.setAlpha(0);
+        this.tweens.add({ targets: img, y, alpha: 1, delay: 500 + i * 110, duration: 520, ease: 'Back.Out' });
+        this.tweens.add({ targets: glow, alpha: 0.35, delay: 500 + i * 110, duration: 520 });
       }
     });
 
@@ -133,12 +136,7 @@ export class MenuScene extends Phaser.Scene {
     const fr = (r: number) => Math.floor(((r % step) + step) % step / step * RUNE_FRAMES);
     this.runeA?.setFrame(`rune_meteor_a_${fr(tm * 0.5)}`);
     this.runeB?.setFrame(`rune_meteor_b_${fr(-tm * 0.8)}`);
-    const bf = Math.floor((tm / (Math.PI * 2)) % 1 * TOWER_FRAMES);
-    for (const h of this.heroines) {
-      h.body.setFrame(`t_body_${h.type}_3_${bf}`);
-      h.rune.setFrame(`t_rune_${fr(tm * 0.7)}`);
-      h.crystal?.setRotation(tm * 0.9);
-    }
+    for (const h of this.heroines) if (!this.tweens.isTweening(h.img)) h.img.setY(h.baseY + Math.sin(tm * 2.2 + h.ph) * 3);
     for (let i = 0; i < this.petals.length; i++) {
       const p = this.petals[i];
       p.setPosition(((i * 97 + tm * (24 + (i % 5) * 6)) % (L.cssW + 40)) - 20, ((i * 53.7 + tm * (16 + (i % 4) * 4)) % L.cssH) + Math.sin(tm * 1.3 + i) * 12);

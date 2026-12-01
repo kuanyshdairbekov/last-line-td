@@ -1,6 +1,7 @@
 // Генератор спрайтов: рендерит векторную графику игры в PNG-атласы (формат Phaser multiatlas).
 // Запуск: npm run bake:sprites
-import { createCanvas, type Canvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
+import { existsSync } from 'node:fs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { G } from './art/helpers';
@@ -134,7 +135,7 @@ function pack(items: Rendered[]) {
   return pages;
 }
 
-function main() {
+async function main() {
   mkdirSync(join(OUT, 'sprites'), { recursive: true });
   mkdirSync(join(OUT, 'icons'), { recursive: true });
   console.log(`Рендер ${specs.length} кадров…`);
@@ -162,7 +163,15 @@ function main() {
 
   // фон карты — отдельной картинкой
   const bg = createCanvas(W * SCALE, H * SCALE), bgg = bg.getContext('2d') as unknown as G;
-  bgg.scale(SCALE, SCALE); world.background(bgg);
+  bgg.scale(SCALE, SCALE);
+  // декор карты из ИИ-арта (npm run art), если он есть
+  const artDir = join(OUT, 'art');
+  let decor: world.Decor | undefined;
+  if (existsSync(join(artDir, 'decor_sakura_big.webp'))) {
+    const L = async (n: string) => loadImage(join(artDir, `decor_${n}.webp`)) as unknown as CanvasImageSource;
+    decor = { sakura_big: await L('sakura_big'), sakura_small: await L('sakura_small'), lantern: await L('lantern'), boulder: await L('boulder'), rocks: await L('rocks') };
+  }
+  world.background(bgg, decor);
   writeFileSync(join(OUT, 'sprites', 'background.png'), bg.toBuffer('image/png'));
 
   // иконки для интерфейса
