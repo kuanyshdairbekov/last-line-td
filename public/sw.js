@@ -1,6 +1,6 @@
 // Service worker «Последний рубеж»: офлайн-режим и быстрый повторный запуск.
 // Страница — сначала из сети (чтобы обновления приходили сразу), ассеты — из кэша с догрузкой.
-const VERSION = 'llt-2.2.0';
+const VERSION = 'llt-2.3.0';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

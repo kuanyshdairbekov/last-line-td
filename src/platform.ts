@@ -31,6 +31,11 @@ class Platform {
   private listeners: (() => void)[] = [];
   private backHandler: (() => void) | null = null;
 
+  /** iPhone/iPad (включая iPadOS, который представляется как Mac). */
+  readonly isIOS = typeof navigator !== 'undefined' && (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  /** Показывать ли кнопку «Полный экран»: настоящий API или подсказка «На экран Домой» для iPhone. */
+  get fullscreenOffered() { return this.fullscreenAvailable || (this.isIOS && !this.standalone && !this.tg); }
+
   get dpr() { return Math.min(MAX_DPR, Math.max(1, window.devicePixelRatio || 1)); }
   get inTelegram() { return !!this.tg; }
 
