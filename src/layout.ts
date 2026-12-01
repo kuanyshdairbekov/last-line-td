@@ -73,6 +73,16 @@ export function refreshLayout() { current = computeLayout(); return current; }
 export const LAYOUT_EVENT = 'layout-changed';
 
 /** Камера в «CSS-пикселях»: начало координат — левый верхний угол экрана. */
+/** Уничтожает все объекты сцены перед перестройкой интерфейса.
+ *  Важно: scene.children.removeAll(true) НЕ уничтожает объекты (true = skipCallback) — невидимые старые кнопки
+ *  продолжали ловить касания на прежних местах после поворота экрана. */
+export function clearScene(scene: Phaser.Scene) {
+  for (const o of scene.children.list.slice()) o.destroy();
+  // Phaser: объект, созданный и уничтоженный в одном кадре, навсегда остаётся в списке ввода — вычищаем
+  const ip = scene.input as unknown as { _list: Phaser.GameObjects.GameObject[]; _pendingInsertion: Phaser.GameObjects.GameObject[] };
+  ip._list = ip._list.filter(o => o.input);
+  ip._pendingInsertion = ip._pendingInsertion.filter(o => o.input);
+}
 export function cssCamera(cam: Phaser.Cameras.Scene2D.Camera) {
   const L = layout();
   cam.setViewport(0, 0, Math.round(L.cssW * L.dpr), Math.round(L.cssH * L.dpr));

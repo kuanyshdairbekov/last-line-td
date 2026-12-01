@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ATLAS, BG, SFX_KEYS, icon } from '../assets';
 import { TKEYS, EORDER } from '../game/data';
 import { audio } from '../audio';
-import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
+import { layout, cssCamera, LAYOUT_EVENT, clearScene } from '../layout';
 import { STUDIO } from '../settings';
 import { FONT } from '../ui/theme';
 
@@ -22,7 +22,7 @@ export class BootScene extends Phaser.Scene {
     this.t0 = performance.now();
     cssCamera(this.cameras.main);
     this.drawSplash();
-    const relayout = () => { this.tweens.killAll(); this.children.removeAll(true); cssCamera(this.cameras.main); this.drawSplash(); };
+    const relayout = () => { this.tweens.killAll(); clearScene(this); cssCamera(this.cameras.main); this.drawSplash(); };
     this.game.events.on(LAYOUT_EVENT, relayout);
     this.events.once('shutdown', () => this.game.events.off(LAYOUT_EVENT, relayout));
     this.load.setPath('assets/');

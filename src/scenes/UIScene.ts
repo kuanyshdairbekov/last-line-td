@@ -3,7 +3,7 @@
 import Phaser from 'phaser';
 import { TOWERS, TKEYS, ABIL, ABKEYS, ENEMY, EORDER, MAXW, MAXHP, MAXL, MODENAME, CELL, type AbilityType, type TowerType } from '../game/data';
 import { stat, waveComp, type Enemy, type State } from '../game/sim';
-import { layout, cssCamera, worldToScreen, LAYOUT_EVENT, type Rect } from '../layout';
+import { layout, cssCamera, worldToScreen, LAYOUT_EVENT, type Rect, clearScene } from '../layout';
 import { platform } from '../platform';
 import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
@@ -58,7 +58,7 @@ export class UIScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- сборка интерфейса
   private build() {
-    this.children.removeAll(true);
+    clearScene(this);
     this.radial = this.confirm = this.tip = this.toastBox = this.overlay = this.chips = this.rotateHint = undefined;
     cssCamera(this.cameras.main);
     const L = layout(), u = L.u, gap = Math.round(6 * u);
