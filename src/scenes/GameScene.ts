@@ -9,6 +9,7 @@ import { Sim, stat, type Tower, type Enemy } from '../game/sim';
 import { ImagePool, TextPool } from '../render/pool';
 import { audio } from '../audio';
 import { platform } from '../platform';
+import { settings } from '../settings';
 import { layout, LAYOUT_EVENT } from '../layout';
 import type { UIScene } from './UIScene';
 
@@ -223,11 +224,13 @@ export class GameScene extends Phaser.Scene {
       if (p.type === 'cannon') P.get('fx_star', p.x + Math.cos(tm * 20) * 6, p.y + Math.sin(tm * 20) * 6, D.proj + 1).setTint(0xffd36a).setScale(0.5 * 1.8 / 8);
     }
 
-    // эффекты
+    // эффекты (в экономном режиме — меньше искр и без дыма)
+    const low = settings.quality === 'low';
+    let np = 0;
     for (const f of S.fx) {
       switch (f.k) {
-        case 'p': { const a = Math.max(0, f.life / f.max); P.get('fx_star', f.x, f.y, D.fx).setTint(hex(f.color)).setAlpha(a).setScale(0.5 * (1.6 + a * 2.2) / 8); break; }
-        case 's': { const a = Math.max(0, f.life / f.max); P.get('fx_dot', f.x, f.y, D.fx - 1).setTint(0xe8daf5).setAlpha(a * 0.5).setScale(0.5 * (f.r + (1 - a) * 8) / 16); break; }
+        case 'p': { if (low && ++np > 90) break; const a = Math.max(0, f.life / f.max); P.get('fx_star', f.x, f.y, D.fx).setTint(hex(f.color)).setAlpha(a).setScale(0.5 * (1.6 + a * 2.2) / 8); break; }
+        case 's': { if (low) break; const a = Math.max(0, f.life / f.max); P.get('fx_dot', f.x, f.y, D.fx - 1).setTint(0xe8daf5).setAlpha(a * 0.5).setScale(0.5 * (f.r + (1 - a) * 8) / 16); break; }
         case 'r': {
           const a = Math.max(0, f.life / f.mx), rr = f.r + (f.max - f.r) * (1 - f.life / f.mx);
           g.lineStyle(3, hex(f.color), a * 0.9); g.strokeCircle(f.x, f.y, rr);
@@ -266,8 +269,8 @@ export class GameScene extends Phaser.Scene {
       if (this.sim.inBounds(gc.c, gc.r) && !blocked[gc.r][gc.c]) this.drawTower({ type: S.build, level: 0, angle: -0.6, recoil: 0 }, cx, cy, tm, 0.62, D.cursor);
     }
 
-    // лепестки сакуры
-    for (let i = 0; i < 26; i++) {
+    // лепестки сакуры (в экономном режиме — без них)
+    if (!low) for (let i = 0; i < 26; i++) {
       const ppx = ((i * 97 + tm * (14 + (i % 5) * 4)) % (W + 40)) - 20;
       const ppy = ((i * 53.7 + tm * (10 + (i % 4) * 3)) % H) + Math.sin(tm * 1.3 + i) * 12;
       P.get('petal', ppx, ppy, D.petals).setRotation(tm * 2 + i);

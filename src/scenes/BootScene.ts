@@ -2,23 +2,29 @@ import Phaser from 'phaser';
 import { ATLAS, BG, SFX_KEYS, MUSIC_KEYS, icon } from '../assets';
 import { TKEYS, EORDER } from '../game/data';
 import { audio } from '../audio';
-import { layout, cssCamera } from '../layout';
+import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
+import { STUDIO } from '../settings';
+import { FONT } from '../ui/theme';
 
-/** Загрузка атласов, фона, иконок и звуков с полоской прогресса. */
+const MIN_SPLASH_MS = 2600;
+
+/**
+ * Заставка студии + загрузка. Эмблема рисуется кодом (атлас ещё не загружен),
+ * после загрузки и минимального времени показа — переход в меню. Касание ускоряет переход.
+ */
 export class BootScene extends Phaser.Scene {
+  private t0 = 0;
+  private loaded = false;
+  private leaving = false;
   constructor() { super('boot'); }
 
   preload() {
+    this.t0 = performance.now();
     cssCamera(this.cameras.main);
-    const L = layout(), cx = L.cssW / 2, cy = L.cssH / 2, bw = Math.min(260, L.cssW * 0.6);
-    const g = this.add.graphics();
-    const txt = this.add.text(cx, cy - 22, 'Загрузка…', { fontFamily: 'Rubik, sans-serif', fontSize: '16px', fontStyle: '800', color: '#ffd36a' }).setOrigin(0.5).setResolution(L.dpr);
-    this.load.on('progress', (p: number) => {
-      g.clear();
-      g.fillStyle(0x120a26).fillRoundedRect(cx - bw / 2, cy, bw, 10, 5);
-      g.fillStyle(0xff8fc0).fillRoundedRect(cx - bw / 2 + 1, cy + 1, Math.max(8, (bw - 2) * p), 8, 4);
-      txt.setText(`Загрузка… ${Math.round(p * 100)}%`);
-    });
+    this.drawSplash();
+    const relayout = () => { this.tweens.killAll(); this.children.removeAll(true); cssCamera(this.cameras.main); this.drawSplash(); };
+    this.game.events.on(LAYOUT_EVENT, relayout);
+    this.events.once('shutdown', () => this.game.events.off(LAYOUT_EVENT, relayout));
     this.load.setPath('assets/');
     this.load.multiatlas(ATLAS, 'sprites/atlas.json', 'assets/sprites/'); // путь картинок не наследует setPath
     this.load.image(BG, 'sprites/background.png');
@@ -30,9 +36,68 @@ export class BootScene extends Phaser.Scene {
     for (const k of MUSIC_KEYS) this.load.audio(k, `audio/${k}.wav`);
   }
 
+  private drawSplash() {
+    const L = layout(), cx = L.cssW / 2, cy = L.cssH / 2 - 20 * L.u, s = Math.min(1.4, Math.min(L.cssW, L.cssH) / 360);
+    const res = L.dpr * 1.25;
+    // эмблема: ромб с монограммой и кружащимися лепестками
+    const emblem = this.add.container(cx, cy - 36 * s);
+    const g = this.add.graphics();
+    const R = 46 * s;
+    g.fillStyle(0xff8fc0, 0.18); g.fillCircle(0, 0, R * 1.55);
+    g.fillStyle(0x231a46, 1); g.lineStyle(3 * s, 0xffd36a, 1);
+    g.beginPath(); g.moveTo(0, -R); g.lineTo(R, 0); g.lineTo(0, R); g.lineTo(-R, 0); g.closePath(); g.fillPath(); g.strokePath();
+    g.lineStyle(1.2 * s, 0xff8fc0, 0.8);
+    g.beginPath(); g.moveTo(0, -R * 0.82); g.lineTo(R * 0.82, 0); g.lineTo(0, R * 0.82); g.lineTo(-R * 0.82, 0); g.closePath(); g.strokePath();
+    emblem.add(g);
+    emblem.add(this.add.text(0, 2 * s, 'MD', { fontFamily: FONT.display, fontSize: `${Math.round(34 * s)}px`, fontStyle: '800', color: '#ff8fc0', stroke: '#2a1a3d', strokeThickness: 5 * s }).setOrigin(0.5).setResolution(res));
+    const petals: Phaser.GameObjects.Ellipse[] = [];
+    for (let i = 0; i < 5; i++) { const p = this.add.ellipse(0, 0, 9 * s, 5 * s, 0xffc4de); petals.push(p); emblem.add(p); }
+    this.tweens.addCounter({ from: 0, to: Math.PI * 2, duration: 4000, repeat: -1, onUpdate: tw => {
+      const a = tw.getValue() as number;
+      petals.forEach((p, i) => { const an = a + i * Math.PI * 2 / 5; p.setPosition(Math.cos(an) * R * 1.3, Math.sin(an) * R * 1.3).setRotation(an + Math.PI / 2); });
+    } });
+    emblem.setScale(0.6).setAlpha(0);
+    this.tweens.add({ targets: emblem, scale: 1, alpha: 1, duration: 550, ease: 'Back.Out' });
+
+    const name = STUDIO.split(' ');
+    const top = this.add.text(cx, cy + 26 * s, name.slice(0, -1).join(' ').toUpperCase().split('').join(' '), { fontFamily: FONT.display, fontSize: `${Math.round(20 * s)}px`, fontStyle: '800', color: '#ffd36a', stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0).setResolution(res).setAlpha(0);
+    const bottom = this.add.text(cx, top.y + top.height + 2, name[name.length - 1].toUpperCase().split('').join(' '), { fontFamily: FONT.display, fontSize: `${Math.round(13 * s)}px`, fontStyle: '800', color: '#ff8fc0' }).setOrigin(0.5, 0).setResolution(res).setAlpha(0);
+    const lw = 40 * s, ly = bottom.y + bottom.height / 2;
+    const lines = this.add.graphics().setAlpha(0);
+    lines.lineStyle(1.5, 0xff8fc0, 0.7);
+    lines.lineBetween(cx - bottom.width / 2 - 10 - lw, ly, cx - bottom.width / 2 - 10, ly);
+    lines.lineBetween(cx + bottom.width / 2 + 10, ly, cx + bottom.width / 2 + 10 + lw, ly);
+    const presents = this.add.text(cx, bottom.y + bottom.height + 14 * s, 'представляет', { fontFamily: FONT.body, fontSize: `${Math.round(12 * s)}px`, fontStyle: '700', color: '#b6a9da' }).setOrigin(0.5, 0).setResolution(res).setAlpha(0);
+    [top, bottom, lines].forEach((o, i) => { o.y += 8; this.tweens.add({ targets: o, alpha: 1, y: o.y - 8, delay: 300 + i * 120, duration: 450, ease: 'Cubic.Out' }); });
+    this.tweens.add({ targets: presents, alpha: 1, delay: 900, duration: 500 });
+
+    // тонкая полоса загрузки внизу
+    const bw = Math.min(220, L.cssW * 0.5), by = L.safe.y + L.safe.h - 26 * L.u;
+    const bar = this.add.graphics().setName('bar');
+    this.load.off('progress');
+    this.load.on('progress', (p: number) => {
+      bar.clear();
+      bar.fillStyle(0x2f2360, 1).fillRoundedRect(cx - bw / 2, by, bw, 4, 2);
+      bar.fillStyle(0xff8fc0, 1).fillRoundedRect(cx - bw / 2, by, Math.max(4, bw * p), 4, 2);
+    });
+  }
+
   create() {
     audio.attach(this.sound);
-    this.scene.launch('backdrop');
-    this.scene.start('menu');
+    this.loaded = true;
+    this.tweens.add({ targets: this.children.getByName('bar'), alpha: 0, duration: 300 });
+    this.input.once('pointerdown', () => this.leave());
+    const wait = Math.max(0, MIN_SPLASH_MS - (performance.now() - this.t0));
+    this.time.delayedCall(wait, () => this.leave());
+  }
+
+  private leave() {
+    if (!this.loaded || this.leaving) return;
+    this.leaving = true;
+    this.cameras.main.fadeOut(350, 19, 13, 36);
+    this.cameras.main.once('camerafadeoutcomplete', () => {
+      this.scene.launch('backdrop'); this.scene.sendToBack('backdrop');
+      this.scene.start('menu', { intro: true });
+    });
   }
 }

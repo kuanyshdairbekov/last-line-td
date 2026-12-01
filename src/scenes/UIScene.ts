@@ -8,9 +8,9 @@ import { platform } from '../platform';
 import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg } from '../ui/widgets';
 import { C } from '../ui/theme';
+import { openSettings, openHowTo, confirm, BEST_KEY } from '../ui/screens';
 import type { GameScene } from './GameScene';
 
-const BEST_KEY = 'last-line-best';
 const ROTATE_KEY = 'last-line-rotate-hint';
 
 export class UIScene extends Phaser.Scene {
@@ -367,15 +367,20 @@ export class UIScene extends Phaser.Scene {
   showPause() {
     const items: { label: string; icon?: string; primary?: boolean; onTap: () => void }[] = [
       { label: 'Продолжить', icon: 'play', primary: true, onTap: () => this.resume() },
-      { label: 'Заново', icon: 'restart', onTap: () => this.gs.restartGame() },
-      { label: `Музыка: ${audio.musicOn ? 'вкл' : 'выкл'}`, icon: audio.musicOn ? 'music' : 'music_off', onTap: () => { audio.setMusic(!audio.musicOn); this.showPause(); } },
-      { label: `Звуки: ${audio.sfxOn ? 'вкл' : 'выкл'}`, icon: audio.sfxOn ? 'sound' : 'mute', onTap: () => { audio.setSfx(!audio.sfxOn); this.showPause(); } }
+      { label: 'Заново', icon: 'restart', onTap: () => confirm(this, 'Начать заново?', 'Текущая партия будет потеряна.', 'Заново', () => this.gs.restartGame()) },
+      { label: 'Настройки', icon: 'menu', onTap: () => this.sub(openSettings) },
+      { label: 'Как играть', icon: 'info', onTap: () => this.sub(openHowTo) }
     ];
-    if (platform.touch) items.push({ label: `Вибрация: ${platform.vibration ? 'вкл' : 'выкл'}`, icon: 'vibro', onTap: () => { platform.setVibration(!platform.vibration); platform.haptic('medium'); this.showPause(); } });
-    if (platform.fullscreenAvailable) items.push({ label: platform.isFullscreen ? 'Выйти из полн. экрана' : 'Полный экран', icon: platform.isFullscreen ? 'fs_exit' : 'fs', onTap: () => { platform.toggleFullscreen(); } });
-    items.push({ label: 'В меню', icon: 'home', onTap: () => this.gs.toMenu() });
+    if (platform.fullscreenAvailable) items.push({ label: platform.isFullscreen ? 'Окно' : 'Полный экран', icon: platform.isFullscreen ? 'fs_exit' : 'fs', onTap: () => { platform.toggleFullscreen(); } });
+    items.push({ label: 'В меню', icon: 'home', onTap: () => confirm(this, 'Выйти в меню?', 'Текущая партия будет потеряна.', 'Выйти', () => this.gs.toMenu()) });
     this.modal('Пауза', C.gold, `Волна ${this.S.wave} из ${MAXW} · золото ${this.S.gold}`, items);
     this.overlayKind = 'pause';
+  }
+
+  /** Вложенный экран поверх паузы; по закрытию — снова пауза. */
+  private sub(open: (s: Phaser.Scene, onClose: () => void) => unknown) {
+    this.overlay?.destroy(); this.overlay = undefined;    // overlayKind остаётся 'pause', чтобы refresh() не открыл паузу заново
+    open(this, () => { if (this.S.paused && !this.S.over) this.showPause(); });
   }
 
   showEnd(won: boolean) {
