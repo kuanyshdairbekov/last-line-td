@@ -13,7 +13,9 @@ export async function GET(req: Request): Promise<Response> {
   const [range, total, myRank, myScore] = await redis(cmds) as [string[], number, number | null, string | null];
 
   const ids: string[] = [], scores: number[] = [];
-  for (let i = 0; i < range.length; i += 2) { ids.push(range[i]); scores.push(Number(range[i + 1])); }
+  // REST отдаёт плоский список [участник, очки, …], TCP-клиент (RESP3) — пары [[участник, очки], …]
+  const flat = (range as unknown[]).flatMap(v => (Array.isArray(v) ? v : [v])) as (string | number)[];
+  for (let i = 0; i < flat.length; i += 2) { ids.push(String(flat[i])); scores.push(Number(flat[i + 1])); }
   const people = ids.length ? await redis(ids.map(p => ['HMGET', KEYS.player(p), 'name', 'wave', 'won'])) as (string | null)[][] : [];
 
   const top = ids.map((p, i) => ({
