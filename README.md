@@ -34,12 +34,11 @@ npm run preview    # проверить сборку
 
 ## Ассеты
 
-Спрайты и звуки генерируются из кода, редактировать их можно в `tools/`:
+Спрайты генерируются из кода, редактировать их можно в `tools/`:
 
 ```bash
-npm run bake           # всё сразу
 npm run bake:sprites   # tools/art/*.ts → public/assets/sprites/atlas-*.png + atlas.json, иконки
-npm run bake:audio     # tools/bake-audio.ts → public/assets/audio/*.wav (эффекты и две музыкальные петли)
+npm run bake:audio     # запасной синтезатор звуков → art-src/synth/*.wav (в игре не используется)
 ```
 
 | Ассет | Что внутри |
@@ -47,7 +46,7 @@ npm run bake:audio     # tools/bake-audio.ts → public/assets/audio/*.wav (эф
 | `sprites/atlas-0.png`, `atlas-1.png` | 690 кадров (Phaser multiatlas, 2× разрешение, с обрезкой и точками привязки): героини 4 типа × 4 уровня × 24 кадра, оружие с отдачей, 8 типов врагов × 16 кадров ходьбы, замок в 21 стадии разрушения, флаг, огонь, руны, снаряды, эффекты |
 | `sprites/background.png` | карта 1280×800 |
 | `icons/*.png` | иконки героинь и врагов для интерфейса |
-| `audio/*.wav` | 27 эффектов (стрелы, огонь, лёд, удары, магия, интерфейс) и музыка `music_menu`, `music_battle` |
+| `audio/*.mp3` | ElevenLabs: 26 эффектов (выстрелы героинь с вариантами, взрывы, удар по замку, магия, интерфейс, победа/поражение) и музыка `music_menu` (60 с), `music_battle` (97 с), `music_boss` (60 с). Музыка боя и босса догружается по требованию |
 
 ## ИИ-арт
 
