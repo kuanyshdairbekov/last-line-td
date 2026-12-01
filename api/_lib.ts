@@ -1,7 +1,7 @@
 // Общий код функций лидерборда. Файлы с «_» Vercel не публикует как отдельные функции.
 // Хранилище — Upstash Redis через REST (переменные окружения задаёт интеграция Vercel Marketplace).
 
-import { mockExec } from './_mock';
+import { mockExec } from './_mock.js';
 
 const env = () => ({ url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '', token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '' });
 /** LLT_DEV_MOCK=1 — хранилище в памяти для локальной разработки (vite dev). */

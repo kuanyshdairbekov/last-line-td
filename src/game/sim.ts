@@ -4,8 +4,8 @@ import {
   CELL, COLS, ROWS, MAXW, MAXHP, MAXL, FORT, FLY, FLAMES, W, H,
   TOWERS, ENEMY, EORDER, ABIL, MODES, DEATH_COLOR,
   type TowerType, type EnemyType, type AbilityType, type TargetMode
-} from './data';
-import { TOTAL, blocked, posAt } from './path';
+} from './data.js';
+import { TOTAL, blocked, posAt } from './path.js';
 
 export interface Tower {
   id: number; type: TowerType; level: number; c: number; r: number; x: number; y: number;

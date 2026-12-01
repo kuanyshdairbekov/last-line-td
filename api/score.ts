@@ -1,7 +1,7 @@
 // POST /api/score — отправка результата партии. Хранится лучший результат игрока: за всё время и за неделю.
-import { redis, json, storageReady, KEYS, isId, cleanName, clientIp } from './_lib';
-import { maxScore } from '../src/game/score';
-import { MAXW } from '../src/game/data';
+import { redis, json, storageReady, KEYS, isId, cleanName, clientIp } from './_lib.js';
+import { maxScore } from '../src/game/score.js';
+import { MAXW } from '../src/game/data.js';
 
 interface Body { id?: unknown; name?: unknown; score?: unknown; wave?: unknown; kills?: unknown; won?: unknown; duration?: unknown; }
 

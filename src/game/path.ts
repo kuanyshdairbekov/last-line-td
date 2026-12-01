@@ -1,4 +1,4 @@
-import { CELL, COLS, ROWS, OBST, PATH_PTS } from './data';
+import { CELL, COLS, ROWS, OBST, PATH_PTS } from './data.js';
 
 export interface Seg { x0: number; y0: number; x1: number; y1: number; len: number; start: number; ang: number; }
 

@@ -1,5 +1,5 @@
 // GET /api/leaderboard?period=week|all&id=<игрок> — топ-10 и место игрока.
-import { redis, json, storageReady, KEYS, isId } from './_lib';
+import { redis, json, storageReady, KEYS, isId } from './_lib.js';
 
 export async function GET(req: Request): Promise<Response> {
   if (!storageReady()) return json({ error: 'storage-not-configured' }, 503);

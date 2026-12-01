@@ -1,6 +1,6 @@
 // Очки и их верхняя граница. Общий код для игры и сервера лидерборда.
-import { ENEMY, EORDER, MAXW, MAXHP } from './data';
-import { waveComp } from './sim';
+import { ENEMY, EORDER, MAXW, MAXHP } from './data.js';
+import { waveComp } from './sim.js';
 
 /** Максимум очков, которые теоретически можно набрать к концу волны `wave` (для проверки на сервере). */
 export function maxScore(wave: number, won: boolean): number {
