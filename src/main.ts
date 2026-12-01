@@ -7,9 +7,11 @@ import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 import { platform } from './platform';
-import { refreshLayout, LAYOUT_EVENT } from './layout';
+import { refreshLayout, layout, LAYOUT_EVENT } from './layout';
+import { installDiag, diag, envSnapshot } from './diag';
 
 async function start() {
+  installDiag();
   await platform.init();
   // шрифты нужны до создания текстов на canvas
   try {
@@ -28,7 +30,7 @@ async function start() {
     height: Math.round(L.cssH * L.dpr),
     backgroundColor: '#130d24',
     scale: { mode: Phaser.Scale.NONE, zoom: 1 / L.dpr },
-    input: { keyboard: false, activePointers: 3, touch: { capture: true } },
+    input: { keyboard: false, activePointers: 4, touch: { capture: true } },
     render: { antialias: true, powerPreference: 'high-performance' },
     scene: [PrebootScene, BootScene, BackdropScene, MenuScene, GameScene, UIScene]
   });
@@ -41,6 +43,20 @@ async function start() {
   });
   // координаты касаний считаются от границ холста — держим их свежими (прокрутка, масштаб, перед каждым касанием)
   platform.onBounds(() => game.scale.updateBounds());
+
+  // «Зависшие» касания: если iOS не прислал окончание касания (системный жест у края, сворачивание),
+  // Phaser считает палец прижатым навсегда; когда заняты все указатели, касания перестают работать.
+  // Перед каждым новым касанием освобождаем указатели, которых уже нет среди пальцев на экране.
+  window.addEventListener('touchstart', e => {
+    const live = new Set(Array.from(e.touches).map(t => t.identifier));
+    for (const p of game.input.pointers) {
+      if (p.id > 0 && p.active && !live.has(p.identifier)) {
+        diag('stale-pointer', { id: p.id, ident: p.identifier, down: p.isDown });
+        p.active = false; p.isDown = false; p.primaryDown = false; p.buttons = 0;
+      }
+    }
+  }, { capture: true, passive: true });
+  game.events.on(LAYOUT_EVENT, () => diag('layout', envSnapshot({ mode: layout().mode, map: layout().map, safe: layout().safe })));
 
   // офлайн-режим и быстрый повторный запуск (только в сборке, не в dev-сервере)
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {

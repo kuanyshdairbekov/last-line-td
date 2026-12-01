@@ -4,6 +4,7 @@ import { ATLAS } from '../assets';
 import { C, FONT } from './theme';
 import { platform } from '../platform';
 import { audio } from '../audio';
+import { diag } from '../diag';
 
 export type Scene = Phaser.Scene;
 const LONG_MS = 420;
@@ -104,8 +105,10 @@ export class Button extends Phaser.GameObjects.Container {
     });
     this.zone.on('pointerup', (p: Phaser.Input.Pointer) => {
       // нажатие засчитывается только тем же пальцем и не позже чем через 1,5 с
-      const was = this.st.pressed && p.id === this.downId && performance.now() - this.downAt < 1500; this.cancel();
+      // отменённое системой касание (жест у края экрана) — не нажатие
+      const was = this.st.pressed && p.id === this.downId && performance.now() - this.downAt < 1500 && !p.wasCanceled; this.cancel();
       if (was && !this.longFired && !this.st.disabled && o.onTap) {
+        diag('tap', { btn: o.label || o.icon || o.image, x: Math.round(p.x), y: Math.round(p.y), id: p.id });
         if (o.sound !== false) audio.play('click');
         platform.haptic('select');
         o.onTap();

@@ -8,9 +8,10 @@ import { platform } from '../platform';
 import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
 import { C } from '../ui/theme';
-import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, BEST_KEY } from '../ui/screens';
+import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, openReport, BEST_KEY } from '../ui/screens';
 import { Modal } from '../ui/panels';
 import { submitScore, hasName, errorText } from '../net/leaderboard';
+import { diag } from '../diag';
 import type { GameScene } from './GameScene';
 
 const ROTATE_KEY = 'last-line-rotate-hint';
@@ -46,7 +47,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(LAYOUT_EVENT, relayout);
     document.addEventListener('keydown', this.keyHandler);
     document.addEventListener('visibilitychange', this.visHandler);
-    platform.setBack(() => { if (this.overlayKind === 'pause') this.resume(); else if (!this.overlayKind) this.pause(); });
+    platform.setBack(() => { if (this.overlayKind === 'pause') this.resume(); else if (!this.overlayKind) this.pause('telegram-back'); });
     this.events.once('shutdown', () => {
       this.game.events.off(LAYOUT_EVENT, relayout);
       document.removeEventListener('keydown', this.keyHandler);
@@ -104,7 +105,7 @@ export class UIScene extends Phaser.Scene {
       const cy = Lc.y + Lc.h - ctrlH;
       this.speedBtn = iconBtn('speed', Lc.x, cy, cw, () => this.cycleSpeed(), '×1', ctrlH);
       if (showFs) this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', Lc.x + cw + cgap, cy, cw, fsTap, undefined, ctrlH);
-      iconBtn('pause', Lc.x + (nCtrl - 1) * (cw + cgap), cy, cw, () => this.pause(), undefined, ctrlH);
+      iconBtn('pause', Lc.x + (nCtrl - 1) * (cw + cgap), cy, cw, () => this.pause('button'), undefined, ctrlH);
       const top = Lc.y + 3 * (ph + gap) + gap, area = cy - gap - top;
       const mh = Math.min(72 * u, (area - 2 * gap) / 3), my = top + (area - (3 * mh + 2 * gap)) / 2;
       ABKEYS.forEach((k, i) => magicBtn(k, Lc.x, my + i * (mh + gap), Lc.w, mh));
@@ -124,7 +125,7 @@ export class UIScene extends Phaser.Scene {
       let bx = T.x + statsW + gap;
       this.speedBtn = iconBtn('speed', bx, T.y, s, () => this.cycleSpeed(), '×1'); bx += s + gap;
       if (nCtrl === 3) { this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', bx, T.y, s, fsTap); bx += s + gap; }
-      iconBtn('pause', bx, T.y, s, () => this.pause());
+      iconBtn('pause', bx, T.y, s, () => this.pause('button'));
       if (L.trayRows === 1) {
         const unit = (Tr.w - 7 * gap) / (7 + 1.7);
         let x = Tr.x;
@@ -150,18 +151,18 @@ export class UIScene extends Phaser.Scene {
     if (S.build && platform.touch) this.toast(`Коснитесь свободной клетки, чтобы поставить: ${TOWERS[k].name}`);
   }
   private cycleSpeed() { const S = this.S; S.speed = S.speed % 3 + 1; }
-  pause() { const S = this.S; if (S.over || S.dying > 0) return; S.paused = true; this.showPause(); }
-  resume() { this.S.paused = false; this.closeOverlay(); }
-  private autoPause() { const S = this.S; if (S && !S.over && !S.paused && (S.active || S.wave > 0)) this.pause(); }
+  pause(source = 'unknown') { const S = this.S; diag('pause', { source, over: S.over, wave: S.wave }); if (S.over || S.dying > 0) return; S.paused = true; this.showPause(); }
+  resume() { diag('resume'); this.S.paused = false; this.closeOverlay(); }
+  private autoPause() { const S = this.S; if (S && !S.over && !S.paused && (S.active || S.wave > 0)) this.pause('hidden'); }
 
   private onKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const S = this.S, k = e.key;
-    if (k === 'Escape') { if (this.overlayKind === 'pause') this.resume(); else if (!this.overlayKind) { if (S.build || S.sel || S.cast || this.gs.pending) { S.build = null; S.sel = null; S.cast = null; this.gs.pending = null; } else this.pause(); } return; }
+    if (k === 'Escape') { if (this.overlayKind === 'pause') this.resume(); else if (!this.overlayKind) { if (S.build || S.sel || S.cast || this.gs.pending) { S.build = null; S.sel = null; S.cast = null; this.gs.pending = null; } else this.pause('key-esc'); } return; }
     if (this.overlayKind) return;
     if (k >= '1' && k <= '4') { audio.play('click'); this.toggleBuild(TKEYS[+k - 1]); }
     else if (e.code === 'Space') { e.preventDefault(); this.gs.sim.startWave(); }
-    else if (e.code === 'KeyP') this.pause();
+    else if (e.code === 'KeyP') this.pause('key-p');
     else if (e.code === 'KeyQ') this.gs.sim.useAbility('meteor');
     else if (e.code === 'KeyW') this.gs.sim.useAbility('freeze');
     else if (e.code === 'KeyE') this.gs.sim.useAbility('repair');
@@ -401,7 +402,8 @@ export class UIScene extends Phaser.Scene {
       { label: 'Продолжить', icon: 'play', primary: true, onTap: () => this.resume() },
       { label: 'Заново', icon: 'restart', onTap: () => confirm(this, 'Начать заново?', 'Текущая партия будет потеряна.', 'Заново', () => this.gs.restartGame()) },
       { label: 'Настройки', icon: 'menu', onTap: () => this.sub(openSettings) },
-      { label: 'Как играть', icon: 'info', onTap: () => this.sub(openHowTo) }
+      { label: 'Как играть', icon: 'info', onTap: () => this.sub(openHowTo) },
+      { label: 'Сообщить об ошибке', icon: 'flag', onTap: () => this.sub((s, close) => openReport(s, { wave: this.S.wave, towers: this.S.towers.length, layout: layout().mode, overlay: this.overlayKind }, close)) }
     ];
     if (platform.fullscreenAvailable) items.push({ label: platform.isFullscreen ? 'Окно' : 'Полный экран', icon: platform.isFullscreen ? 'fs_exit' : 'fs', onTap: () => { platform.toggleFullscreen(); } });
     else if (platform.fullscreenOffered) items.push({ label: 'Полный экран', icon: 'fs', onTap: () => this.sub(openInstallHint) });
