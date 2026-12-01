@@ -32,6 +32,7 @@ export class GameScene extends Phaser.Scene {
   hover: Hover | null = null;
   /** клетка, выбранная касанием и ждущая подтверждения постройки */
   pending: { c: number; r: number } | null = null;
+  private bossMusic = false;
   private pool!: ImagePool;
   private texts!: TextPool<object>;
   private g!: Phaser.GameObjects.Graphics;      // кольца, полоски HP, прицелы
@@ -47,7 +48,7 @@ export class GameScene extends Phaser.Scene {
   private get ui() { return this.scene.get('ui') as UIScene; }
 
   create() {
-    this.hover = null; this.pending = null; this.press = null;
+    this.hover = null; this.pending = null; this.press = null; this.bossMusic = false;
     this.add.image(0, 0, BG).setOrigin(0).setScale(0.5);
     this.fort = this.add.image(530, 208, ATLAS, 'fort_20').setScale(0.5).setDepth(D.fort);
     this.pool = new ImagePool(this);
@@ -81,7 +82,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.scene.isActive('ui')) this.scene.stop('ui');
     this.scene.launch('ui');
-    audio.playMusic('music_battle', 0.28);
+    audio.playMusic('music_battle', 0.28, this);
   }
 
   /** Камера карты занимает прямоугольник карты из раскладки. */
@@ -176,6 +177,9 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     const S = this.sim.S;
+    // музыка босса на волнах с демон-лордом
+    const bossWave = S.active && S.wave % 5 === 0 && !S.over;
+    if (bossWave !== this.bossMusic) { this.bossMusic = bossWave; audio.playMusic(bossWave ? 'music_boss' : 'music_battle', 0.3, this); }
     const dt = Math.min(0.05, delta / 1000);
     if (!S.paused && !S.over) for (let i = 0; i < S.speed; i++) this.sim.step(dt);
     if (this.pending && !S.build) this.pending = null;

@@ -6,7 +6,8 @@ import { Buf, PENTA, bell, pluck, taiko } from './synth';
 import { mkRnd } from './art/helpers';
 
 const SR = 44100;
-const OUT = join(import.meta.dirname, '..', 'public', 'assets', 'audio');
+// Синтезированные звуки — запасной вариант и исходник; в игре теперь звуки ElevenLabs (public/assets/audio/*.mp3)
+const OUT = join(import.meta.dirname, '..', 'art-src', 'synth');
 mkdirSync(OUT, { recursive: true });
 
 type Recipe = (b: Buf) => void;

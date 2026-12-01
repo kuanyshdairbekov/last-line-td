@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ATLAS, BG, SFX_KEYS, MUSIC_KEYS, icon } from '../assets';
+import { ATLAS, BG, SFX_KEYS, icon } from '../assets';
 import { TKEYS, EORDER } from '../game/data';
 import { audio } from '../audio';
 import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
@@ -33,8 +33,9 @@ export class BootScene extends Phaser.Scene {
     for (const k of TKEYS) this.load.image(`icon_tower_${k}`, icon.tower(k));
     for (const k of EORDER) this.load.image(`icon_enemy_${k}`, icon.enemy(k));
     this.load.setPath('assets/');
-    for (const k of SFX_KEYS) this.load.audio(k, `audio/${k}.wav`);
-    for (const k of MUSIC_KEYS) this.load.audio(k, `audio/${k}.wav`);
+    // звуки и музыка ElevenLabs (MP3); музыка грузится отдельно и не задерживает старт
+    for (const k of SFX_KEYS) this.load.audio(k, `audio/${k}.mp3`);
+    this.load.audio('music_menu', 'audio/music_menu.mp3');
   }
 
   private drawSplash() {
