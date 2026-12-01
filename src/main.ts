@@ -40,6 +40,11 @@ async function start() {
     raf = requestAnimationFrame(() => { refreshLayout(); platform.fitGame(game); game.events.emit(LAYOUT_EVENT); });
   });
 
+  // офлайн-режим и быстрый повторный запуск (только в сборке, не в dev-сервере)
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* без офлайна */ });
+  }
+
   // для отладки и бенчмарков из консоли
   (window as unknown as { game: Phaser.Game }).game = game;
 }
