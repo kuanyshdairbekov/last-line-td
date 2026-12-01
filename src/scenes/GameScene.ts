@@ -1,0 +1,296 @@
+import Phaser from 'phaser';
+import { ATLAS, BG, hex } from '../assets';
+import {
+  W, H, CELL, MAXHP, FORT, FLAMES, TOWERS, ENEMY_LIFT, ENEMY_TOP,
+  TOWER_FRAMES, ENEMY_FRAMES, RUNE_FRAMES, FLAME_FRAMES, BANNER_FRAMES, type TowerType
+} from '../game/data';
+import { blocked } from '../game/path';
+import { Sim, stat, type Tower, type Enemy } from '../game/sim';
+import { ImagePool, TextPool } from '../render/pool';
+import { audio } from '../audio';
+import { hud } from '../ui/hud';
+
+const TAU = Math.PI * 2, RUNE_STEP = Math.PI / 3;
+const INK = 0x2a1a3d;
+/** номер кадра циклической анимации по фазе (радианы) */
+const cyc = (phase: number, n: number) => { const f = phase / TAU % 1; return Math.floor((f < 0 ? f + 1 : f) * n) % n; };
+const runeFrame = (rot: number) => { const f = rot / RUNE_STEP % 1; return Math.floor((f < 0 ? f + 1 : f) * RUNE_FRAMES) % RUNE_FRAMES; };
+const CRYSTAL_Y = (tm: number) => -8 + Math.sin(tm * 3) * 1.5;
+
+// слои отрисовки
+const D = { portal: 1, fort: 2, fortFx: 3, under: 5, units: 10, fly: 500, bars: 600, proj: 700, fx: 710, text: 720, meteor: 730, cursor: 740, petals: 750, flash: 800, banner: 810, pause: 820 };
+
+export interface Hover { c: number; r: number; px: number; py: number; }
+
+export class GameScene extends Phaser.Scene {
+  sim!: Sim;
+  hover: Hover | null = null;
+  private pool!: ImagePool;
+  private texts!: TextPool<object>;
+  private g!: Phaser.GameObjects.Graphics;      // кольца, полоски HP, прицелы
+  private under!: Phaser.GameObjects.Graphics;  // радиусы под героинями
+  private fort!: Phaser.GameObjects.Image;
+  private flashRect!: Phaser.GameObjects.Rectangle;
+  private pauseRect!: Phaser.GameObjects.Rectangle;
+  private pauseText!: Phaser.GameObjects.Text;
+  private bannerBg!: Phaser.GameObjects.Image;
+  private bannerTitle!: Phaser.GameObjects.Text;
+  private bannerSub!: Phaser.GameObjects.Text;
+  private uiT = 0;
+
+  constructor() { super('game'); }
+
+  create() {
+    const cam = this.cameras.main; cam.setZoom(2); cam.centerOn(W / 2, H / 2);
+    this.add.image(0, 0, BG).setOrigin(0).setScale(0.5);
+    this.fort = this.add.image(530, 208, ATLAS, 'fort_20').setScale(0.5).setDepth(D.fort);
+    this.pool = new ImagePool(this);
+    this.texts = new TextPool(this, { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '13px', fontStyle: '800', color: '#ffd36a', stroke: '#2a1a3d', strokeThickness: 3.4 });
+    this.under = this.add.graphics().setDepth(D.under);
+    this.g = this.add.graphics().setDepth(D.bars);
+    this.flashRect = this.add.rectangle(0, 0, W, H, 0xff3c6e, 0).setOrigin(0).setDepth(D.flash);
+    this.bannerBg = this.add.image(0, H / 2 - 46, ATLAS, 'banner_bg').setOrigin(0).setScale(0.5).setDepth(D.banner).setVisible(false);
+    const stroke = { stroke: '#2a1a3d' };
+    this.bannerTitle = this.add.text(W / 2, H / 2, '', { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '30px', fontStyle: '800', strokeThickness: 6, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.banner + 1).setVisible(false);
+    this.bannerSub = this.add.text(W / 2, H / 2 + 28, '', { fontFamily: 'Nunito, sans-serif', fontSize: '15px', fontStyle: '700', color: '#ffffff', strokeThickness: 4, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.banner + 1).setVisible(false);
+    this.pauseRect = this.add.rectangle(0, 0, W, H, 0x140a28, 0.62).setOrigin(0).setDepth(D.pause).setVisible(false);
+    this.pauseText = this.add.text(W / 2, H / 2 + 10, 'ПАУЗА', { fontFamily: 'Rubik, sans-serif', fontSize: '30px', fontStyle: '800', color: '#ffd36a', strokeThickness: 6, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.pause + 1).setVisible(false);
+
+    this.sim = new Sim({
+      sfx: n => audio.play(n),
+      ui: force => hud.update(force),
+      message: t => hud.flashMsg(t),
+      end: won => hud.showEnd(won)
+    });
+
+    // ввод
+    this.input.mouse?.disableContextMenu();
+    const cellOf = (p: Phaser.Input.Pointer): Hover => ({ c: Math.floor(p.worldX / CELL), r: Math.floor(p.worldY / CELL), px: p.worldX, py: p.worldY });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => { this.hover = cellOf(p); });
+    this.input.on('gameout', () => { this.hover = null; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      const S = this.sim.S;
+      if (p.rightButtonDown()) { S.build = null; S.cast = null; hud.update(true); return; }
+      if (S.over || S.dying > 0) return;
+      const h = cellOf(p); this.hover = h;
+      if (S.cast === 'meteor') { this.sim.castMeteor(h.px, h.py); return; }
+      if (!this.sim.inBounds(h.c, h.r)) return;
+      const t = S.occ[h.r][h.c];
+      if (t) { S.sel = t; S.build = null; audio.play('click'); hud.update(true); return; }
+      if (S.build) this.sim.build(h.c, h.r);
+      else { S.sel = null; hud.update(true); }
+    });
+
+    hud.attach(this);
+    audio.playMusic('music_battle', 0.28);
+    this.events.once('shutdown', () => hud.detach());
+  }
+
+  update(_time: number, delta: number) {
+    const S = this.sim.S;
+    const dt = Math.min(0.05, delta / 1000);
+    if (!S.paused && !S.over) for (let i = 0; i < S.speed; i++) this.sim.step(dt);
+    this.draw();
+    this.uiT += dt; if (this.uiT > 0.15) { this.uiT = 0; hud.update(); }
+  }
+
+  // ---------------------------------------------------------------- отрисовка
+  private draw() {
+    const S = this.sim.S, tm = S.time, P = this.pool, g = this.g;
+    P.begin(); this.texts.begin(); g.clear(); this.under.clear();
+
+    // тряска камеры
+    const cam = this.cameras.main;
+    if (S.shake > 0) cam.centerOn(W / 2 + (Math.random() - 0.5) * S.shake * 8, H / 2 + (Math.random() - 0.5) * S.shake * 8);
+    else cam.centerOn(W / 2, H / 2);
+
+    this.drawPortal(tm);
+    this.drawFort(tm);
+
+    // выбранная героиня: радиус и уголки
+    if (S.sel) {
+      const s = stat(S.sel);
+      this.rangeCircle(this.under, S.sel.x, S.sel.y, s.range, tm, true);
+      this.under.lineStyle(2, 0xffd36a, 1);
+      for (let i = 0; i < 4; i++) {
+        const ca = i * 1.5708 + 0.7854, cx0 = S.sel.x + Math.cos(ca) * 22, cy0 = S.sel.y + Math.sin(ca) * 22;
+        this.under.beginPath(); this.under.moveTo(cx0, cy0 - Math.sin(ca) * 5); this.under.lineTo(cx0, cy0); this.under.lineTo(cx0 - Math.sign(Math.cos(ca)) * 5, cy0); this.under.strokePath();
+      }
+    }
+
+    // лазерные прицелы Кицунэ
+    for (const tw of S.towers) {
+      if (tw.type === 'sniper' && tw.tgt && !tw.tgt.dead) {
+        g.lineStyle(1, 0xff64c8, 0.45); g.lineBetween(tw.x, tw.y, tw.tgt.x, tw.tgt.y);
+        P.get('fx_star', tw.tgt.x, tw.tgt.y, D.proj).setTint(0xff64c8).setAlpha(0.9).setScale(0.5 * 3.2 / 8);
+      }
+    }
+
+    for (const t of S.towers) this.drawTower(t, t.x, t.y, tm, 1);
+    for (const e of S.enemies) this.drawEnemy(e, tm);
+
+    // снаряды
+    for (const p of S.proj) {
+      const fr = p.type === 'arrow' ? 'p_arrow' : p.type === 'cannon' ? 'p_fire' : 'p_snipe';
+      P.get(fr, p.x, p.y, D.proj).setRotation(p.ang);
+      if (p.type === 'cannon') P.get('fx_star', p.x + Math.cos(tm * 20) * 6, p.y + Math.sin(tm * 20) * 6, D.proj + 1).setTint(0xffd36a).setScale(0.5 * 1.8 / 8);
+    }
+
+    // эффекты
+    for (const f of S.fx) {
+      switch (f.k) {
+        case 'p': { const a = Math.max(0, f.life / f.max); P.get('fx_star', f.x, f.y, D.fx).setTint(hex(f.color)).setAlpha(a).setScale(0.5 * (1.6 + a * 2.2) / 8); break; }
+        case 's': { const a = Math.max(0, f.life / f.max); P.get('fx_dot', f.x, f.y, D.fx - 1).setTint(0xe8daf5).setAlpha(a * 0.5).setScale(0.5 * (f.r + (1 - a) * 8) / 16); break; }
+        case 'r': {
+          const a = Math.max(0, f.life / f.mx), rr = f.r + (f.max - f.r) * (1 - f.life / f.mx);
+          g.lineStyle(3, hex(f.color), a * 0.9); g.strokeCircle(f.x, f.y, rr);
+          g.lineStyle(1, 0xffffff, a * 0.9); g.strokeCircle(f.x, f.y, rr * 0.92);
+          break;
+        }
+        case 'b': {
+          const a = Math.max(0, f.life / f.mx), pr = 1 - f.life / f.mx, br = f.max * (0.45 + 0.55 * pr);
+          P.get(`fx_burst_${Math.min(5, Math.round(pr * 5))}`, f.x, f.y, D.fx + 1).setAlpha(a).setRotation(pr * 0.8).setScale(0.5 * br / 32);
+          break;
+        }
+        case 'f': { const a = Math.max(0, f.life / f.max); P.get('fx_muzzle', f.x, f.y, D.fx + 2).setAlpha(a).setScale(0.5 * f.r / 16); break; }
+        case 't': { const a = Math.max(0, f.life / f.max); this.texts.get(f, f.txt).setPosition(f.x, f.y + 4).setAlpha(a).setDepth(D.text); break; }
+      }
+    }
+
+    // метеоры
+    for (const m of S.meteors) {
+      const pg = 1 - m.t / m.max;
+      this.meteorCircle(m.x, m.y, 0.1 + pg * 0.2, tm, true);
+      const mx2 = m.x + 120 * (1 - pg), my2 = m.y - 320 * (1 - pg);
+      P.get('m_trail', mx2, my2, D.meteor);
+      P.get('m_star', mx2, my2, D.meteor + 1).setRotation(tm * 4);
+    }
+    const h = this.hover;
+    if (S.cast === 'meteor' && h && !S.over) {
+      this.meteorCircle(h.px, h.py, 0.14, tm, false);
+      P.get('fx_star', h.px, h.py, D.cursor).setTint(0xffe08a).setScale(0.5 * 6 / 8);
+    }
+    // призрак строящейся героини
+    if (S.build && h && !S.over) {
+      const T = TOWERS[S.build], ok = this.sim.canBuild(h.c, h.r) && S.gold >= T.cost;
+      const cx = h.c * CELL + CELL / 2, cy = h.r * CELL + CELL / 2;
+      this.rangeCircle(g, cx, cy, T.range[0], tm, ok);
+      if (this.sim.inBounds(h.c, h.r) && !blocked[h.r][h.c]) this.drawTower({ type: S.build, level: 0, angle: -0.6, recoil: 0 }, cx, cy, tm, 0.62, D.cursor);
+    }
+
+    // лепестки сакуры
+    for (let i = 0; i < 26; i++) {
+      const ppx = ((i * 97 + tm * (14 + (i % 5) * 4)) % (W + 40)) - 20;
+      const ppy = ((i * 53.7 + tm * (10 + (i % 4) * 3)) % H) + Math.sin(tm * 1.3 + i) * 12;
+      P.get('petal', ppx, ppy, D.petals).setRotation(tm * 2 + i);
+    }
+
+    // вспышка урона, баннер волны, пауза
+    this.flashRect.setFillStyle(0xff3c6e, S.flash > 0 ? S.flash * 0.7 : 0);
+    const b = S.banner;
+    this.bannerBg.setVisible(!!b); this.bannerTitle.setVisible(!!b); this.bannerSub.setVisible(!!b && !!b.sub);
+    if (b) {
+      const ba = b.t > b.max - 0.4 ? (b.max - b.t) / 0.4 : b.t < 0.6 ? b.t / 0.6 : 1;
+      this.bannerBg.setAlpha(ba); this.bannerTitle.setAlpha(ba); this.bannerSub.setAlpha(ba);
+      const title = b.title.toUpperCase();
+      if (this.bannerTitle.text !== title) this.bannerTitle.setText(title);
+      this.bannerTitle.setColor(b.color).setY(H / 2 + (b.sub ? 2 : 11) + 8);
+      if (this.bannerSub.text !== b.sub) this.bannerSub.setText(b.sub);
+    }
+    const paused = S.paused && !S.over;
+    this.pauseRect.setVisible(paused); this.pauseText.setVisible(paused);
+
+    P.end(); this.texts.end();
+  }
+
+  private rangeCircle(gr: Phaser.GameObjects.Graphics, x: number, y: number, r: number, tm: number, ok: boolean) {
+    gr.fillStyle(ok ? 0xffaad2 : 0xff5c7a, ok ? 0.12 : 0.16); gr.fillCircle(x, y, r);
+    gr.lineStyle(1.6, ok ? 0xffffff : 0xff5c7a, ok ? 0.7 : 0.85);
+    // пунктир 6/5 с бегущим смещением, как в оригинале
+    const per = 11, n = Math.floor(TAU * r / per), off = (tm * 14 % per) / r;
+    for (let i = 0; i < n; i++) {
+      const a0 = i * per / r + off, a1 = a0 + 6 / r;
+      gr.beginPath(); gr.arc(x, y, r, a0, a1); gr.strokePath();
+    }
+  }
+
+  private meteorCircle(x: number, y: number, alpha: number, tm: number, inner: boolean) {
+    const P = this.pool;
+    P.get('fx_dot', x, y, D.meteor - 2).setTint(0xff78be).setAlpha(alpha).setScale(0.5 * 64 / 16, 0.5 * 64 / 16);
+    P.get(`rune_meteor_a_${runeFrame(tm * 1.6)}`, x, y, D.meteor - 1).setTint(0xff9ad0);
+    if (inner) P.get(`rune_meteor_b_${runeFrame(-tm * 2.2)}`, x, y, D.meteor - 1).setTint(0xffe9a8).setAlpha(0.9);
+  }
+
+  private drawPortal(tm: number) {
+    const P = this.pool;
+    P.get('portal_glow', 6, 60, D.portal);
+    P.get(`rune_portal_a_${runeFrame(tm * 0.9)}`, 6, 60, D.portal).setTint(0xe6c6ff);
+    P.get(`rune_portal_b_${runeFrame(-tm * 1.4)}`, 6, 60, D.portal).setAlpha(0.8);
+    for (let i = 0; i < 4; i++) {
+      const a = tm * 1.5 + i * 1.57;
+      P.get('fx_star', 8 + Math.cos(a) * 8, 60 + Math.sin(a) * 22, D.portal).setTint(0xf3dcff).setScale(0.5 * Math.max(0.2, 2 + Math.sin(tm * 5 + i)) / 8);
+    }
+  }
+
+  private drawFort(tm: number) {
+    const S = this.sim.S, P = this.pool, g = this.g;
+    const lost = S.dying > 0 || (S.over && !S.won);
+    const lives = lost ? 0 : Math.max(0, Math.min(MAXHP, S.lives)), dm = 1 - lives / MAXHP;
+    const fname = `fort_${lives}`;
+    if (this.fort.frame.name !== fname) this.fort.setFrame(fname);
+    if (dm <= 0.88) P.get(`${dm > 0.75 ? 'bannerS' : 'banner'}_${cyc(tm * 5, BANNER_FRAMES)}`, 592, 278, D.fortFx);
+    const x0 = FORT.x0, gy = FORT.gy;
+    if (S.gate > 0 || dm > 0.4) {
+      const ga = S.gate > 0 ? Math.min(1, S.gate * 2) : 0.2 + 0.12 * Math.sin(tm * 6);
+      g.fillStyle(0xff5a64, ga); g.fillRect(x0 - 12, gy - 18, 6, 36);
+    }
+    if (dm > 0.5) {
+      const nf = Math.min(FLAMES.length, Math.floor((dm - 0.45) * 9));
+      for (let i = 0; i < nf; i++) P.get(`flame_${cyc(tm * 12 + i * 2, FLAME_FRAMES)}`, FLAMES[i][0], FLAMES[i][1], D.fortFx).setScale(0.5 * (4.5 + (i % 3)) / 6.5);
+    }
+    // полоска прочности над замком
+    const w = FORT.x1 - FORT.x0;
+    g.fillStyle(INK, 1); g.fillRoundedRect(x0 + 2, FORT.y0 - 19, w - 2, 12, 6);
+    const f = Math.max(0, S.lives) / MAXHP;
+    g.fillStyle(f > 0.5 ? 0x7be07a : f > 0.25 ? 0xffd36a : 0xff5c7a, 1);
+    g.fillRoundedRect(x0 + 4, FORT.y0 - 17, Math.max(8, (w - 6) * f), 8, 4);
+  }
+
+  /** Героиня из слоёв атласа. Используется и для построенных, и для «призрака» при строительстве. */
+  private drawTower(t: Pick<Tower, 'type' | 'level' | 'angle' | 'recoil'>, x: number, y: number, tm: number, alpha: number, depth = D.units + y) {
+    const P = this.pool, type: TowerType = t.type, l = t.level, rc = t.recoil, col = hex(TOWERS[type].color);
+    const a = t.angle, flip = Math.cos(a) < 0;
+    const base = P.get(`t_base_${type}_${l}`, x, y, depth); base.setAlpha(alpha);
+    P.get('t_glow', x, y, depth + 0.01).setTint(col).setAlpha(alpha * (0.25 + rc * 0.5));
+    P.get(`t_rune_${runeFrame(tm * 0.7)}`, x, y, depth + 0.02).setTint(col).setAlpha(alpha * (0.7 + rc * 0.3));
+    P.get(`t_body_${type}_${l}_${cyc(tm, TOWER_FRAMES)}`, x, y, depth + 0.03).setFlipX(flip).setAlpha(alpha);
+    if (type === 'frost') {
+      const cx = x + (flip ? -13 : 13), cy = y + CRYSTAL_Y(tm), Pk = 1 + rc * 0.45;
+      P.get('t_crystal_glow', cx, cy, depth + 0.04).setAlpha(alpha * (0.6 + rc * 0.3)).setScale(0.5 * Pk);
+      P.get('t_crystal', cx, cy, depth + 0.05).setRotation(tm * 0.9).setScale(0.5 * Pk).setAlpha(alpha);
+    } else {
+      const r = rc >= 0.6 ? 2 : rc >= 0.2 ? 1 : 0;
+      P.get(`t_wpn_${type}_${l}_${r}`, x, y - 2, depth + 0.04).setRotation(a).setAlpha(alpha);
+    }
+    for (let i = 0; i < l; i++) {
+      const an = tm * 1.7 + i * TAU / Math.max(1, l), sz = 2.4 + (Math.sin(tm * 6 + i) + 1) * 0.5;
+      P.get('fx_star', x + Math.cos(an) * 15, y - 7 + Math.sin(an) * 5, depth + 0.06).setTint(col).setScale(0.5 * sz / 8).setAlpha(alpha);
+    }
+  }
+
+  private drawEnemy(e: Enemy, tm: number) {
+    const P = this.pool, g = this.g, ty = e.type, r = e.r, k = r / 8, lift = ENEMY_LIFT[ty];
+    const depth = (e.fly ? D.fly : D.units) + e.y;
+    if (ty === 'healer') P.get('e_aura', e.x, e.y, D.under).setAlpha(0.16 + 0.08 * Math.sin(tm * 4));
+    const ph = e.fly ? tm * 5 + e.ph : e.dist * 0.2 + e.ph;
+    P.get(`e_${ty}_${cyc(ph, ENEMY_FRAMES)}`, e.x, e.y, depth).setFlipX(e.fc < 0);
+    if (e.hit > 0) P.get('fx_dot', e.x, e.y - lift - 3 * k, depth + 0.01).setAlpha(0.55).setScale(0.5 * 9 * k / 16);
+    if (e.slowT > 0) P.get(`e_slow_${ty}`, e.x, e.y - lift - 3 * k, depth + 0.02).setRotation(tm * 2);
+    if (e.hp < e.max) {
+      const topH = ENEMY_TOP[ty] * k, bw = ty === 'boss' ? 40 : Math.max(20, r * 2 + 8), bx = e.x - bw / 2, by = e.y - lift - topH - 4;
+      g.fillStyle(INK, 1); g.fillRect(bx - 1.2, by - 1.2, bw + 2.4, 5.4);
+      g.fillStyle(e.hp / e.max > 0.4 ? 0x7be07a : 0xff6a8a, 1); g.fillRect(bx, by, Math.max(2, bw * e.hp / e.max), 3);
+      if (e.armor) P.get('e_armor', bx - 5.3, by - 1, D.bars + 1);
+    }
+  }
+}
