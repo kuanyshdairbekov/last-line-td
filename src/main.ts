@@ -37,8 +37,10 @@ async function start() {
   let raf = 0;
   platform.onResize(() => {
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => { refreshLayout(); platform.fitGame(game); game.events.emit(LAYOUT_EVENT); });
+    raf = requestAnimationFrame(() => { refreshLayout(); platform.fitGame(game); game.scale.updateBounds(); game.events.emit(LAYOUT_EVENT); });
   });
+  // координаты касаний считаются от границ холста — держим их свежими (прокрутка, масштаб, перед каждым касанием)
+  platform.onBounds(() => game.scale.updateBounds());
 
   // офлайн-режим и быстрый повторный запуск (только в сборке, не в dev-сервере)
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {

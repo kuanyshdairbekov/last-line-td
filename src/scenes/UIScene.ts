@@ -222,10 +222,18 @@ export class UIScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------- кольцевое меню героини
+  private radialUp: { lab: Phaser.GameObjects.Text; cost: number } | null = null;
+  private updateRadialCost(S: State) {
+    const r = this.radialUp; if (!r || !r.lab.scene) return;
+    const col = S.gold >= r.cost ? C.gold : C.danger;
+    if (r.lab.style.color !== col) r.lab.setColor(col);
+  }
+
   private syncRadial(S: State) {
     const t = S.sel;
-    const key = t && !this.overlayKind ? `${t.id}-${t.level}-${t.mode}-${t.level < MAXL && S.gold >= TOWERS[t.type].up[t.level]}-${layout().cssW}` : '';
-    if (key === this.radialKey) return;
+    // меню не пересоздаётся при изменении золота (иначе новые кнопки постоянно «перевзводятся») — обновляем только цвет цены
+    const key = t && !this.overlayKind ? `${t.id}-${t.level}-${t.mode}-${layout().cssW}x${layout().cssH}` : '';
+    if (key === this.radialKey) { this.updateRadialCost(S); return; }
     this.radialKey = key; this.radial?.destroy(); this.radial = undefined;
     if (!t) return;
     const L = layout(), u = L.u, T = TOWERS[t.type], st = stat(t), p = worldToScreen(L, t.x, t.y);
@@ -235,7 +243,9 @@ export class UIScene extends Phaser.Scene {
     const pos = (deg: number) => { const a = (flip ? -deg : deg) * Math.PI / 180; return { x: p.x + Math.cos(a) * R, y: p.y + Math.sin(a) * R }; };
     const clampIn = (x: number, y: number) => ({ x: Math.max(m.x + bs / 2 + 2, Math.min(m.x + m.w - bs / 2 - 2, x)), y: Math.max(m.y + bs / 2 + 2, Math.min(m.y + m.h - bs / 2 - 2, y)) });
     const rbtn = (deg: number, icon: string, sub: string, onTap: () => void, opts: { disabled?: boolean; poor?: boolean; color?: string } = {}) => {
-      const q = clampIn(pos(deg).x, pos(deg).y);
+      let q = clampIn(pos(deg).x, pos(deg).y);
+      // у края карты кнопку прижимает к героине — тогда ставим её с противоположной стороны, чтобы не нажать случайно
+      if (Math.hypot(q.x - p.x, q.y - p.y) < bs * 0.9) { const o = pos(deg + 180); q = clampIn(o.x, o.y); }
       const b = new Button(this, q.x - bs / 2, q.y - bs / 2, { w: bs, h: bs, style: 'round', icon, iconSize: bs * 0.42, onTap });
       b.icon?.setY(bs * 0.42);
       b.setUi({ disabled: !!opts.disabled });
@@ -245,10 +255,24 @@ export class UIScene extends Phaser.Scene {
       const lab = text(this, lx, ly, sub, Math.max(11, 12 * u), { display: true, color: opts.color || C.gold, stroke: '#2a1a3d', strokeThickness: 4 })
         .setOrigin(vert ? 0.5 : dx < 0 ? 1 : 0, vert ? (dy < 0 ? 1 : 0) : 0.5);
       cont.add(b); cont.add(lab);
+      return lab;
     };
-    const maxed = t.level >= MAXL, upCost = maxed ? 0 : T.up[t.level], poor = !maxed && S.gold < upCost;
-    rbtn(-90, 'up', maxed ? 'МАКС' : String(upCost), () => { if (poor) { this.toast(`Нужно ${upCost} золота`); audio.play('error'); platform.haptic('error'); return; } this.gs.sim.upgrade(t); platform.haptic('success'); }, { disabled: maxed, color: poor ? C.danger : C.gold });
-    rbtn(150, 'sell', `+${Math.floor(t.spent * 0.7)}`, () => { this.gs.sim.sell(t); platform.haptic('light'); });
+    const maxed = t.level >= MAXL, upCost = maxed ? 0 : T.up[t.level];
+    const upLab = rbtn(-90, 'up', maxed ? 'МАКС' : String(upCost), () => { if (!maxed && this.S.gold < upCost) { this.toast(`Нужно ${upCost} золота`); audio.play('error'); platform.haptic('error'); return; } this.gs.sim.upgrade(t); platform.haptic('success'); }, { disabled: maxed });
+    this.radialUp = maxed ? null : { lab: upLab, cost: upCost };
+    this.updateRadialCost(S);
+    // продажа — в два касания: первое «взводит», второе в течение 2 с продаёт
+    let sellArmed = 0;
+    const refund = `+${Math.floor(t.spent * 0.7)}`;
+    const sellLab = rbtn(150, 'sell', refund, () => {
+      const now = performance.now();
+      if (now - sellArmed > 2000) {
+        sellArmed = now; sellLab.setText('Ещё раз?').setColor(C.danger); platform.haptic('warning');
+        this.time.delayedCall(2000, () => { if (sellLab.scene && performance.now() - sellArmed >= 1990) sellLab.setText(refund).setColor(C.gold); });
+        return;
+      }
+      this.gs.sim.sell(t); platform.haptic('light');
+    });
     if (!T.slow) rbtn(30, 'target', MODENAME[t.mode], () => this.gs.sim.cycleMode(t), { color: C.fg });
     // карточка характеристик
     const third = T.slow ? `Замедл. ${Math.round((1 - st.slow) * 100)}%` : `Скор. ${st.rate}/с`;
@@ -267,10 +291,11 @@ export class UIScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------- подтверждение постройки (касание)
+  private confirmOk: Button | null = null;
   private syncConfirm() {
     const pd = this.gs.pending, S = this.S;
-    const key = pd && S.build && !this.overlayKind ? `${pd.c},${pd.r},${S.build},${S.gold >= TOWERS[S.build].cost}` : '';
-    if (key === this.confirmKey) return;
+    const key = pd && S.build && !this.overlayKind ? `${pd.c},${pd.r},${S.build},${layout().cssW}x${layout().cssH}` : '';
+    if (key === this.confirmKey) { if (this.confirmOk?.scene && S.build) this.confirmOk.setUi({ disabled: S.gold < TOWERS[S.build].cost }); return; }
     this.confirmKey = key; this.confirm?.destroy(); this.confirm = undefined;
     if (!pd || !S.build) return;
     const L = layout(), u = L.u, p = worldToScreen(L, pd.c * CELL + CELL / 2, pd.r * CELL + CELL / 2), m = L.map;
@@ -279,7 +304,7 @@ export class UIScene extends Phaser.Scene {
     const cont = this.add.container(0, 0); this.confirm = cont;
     const T = TOWERS[S.build], can = S.gold >= T.cost;
     const ok = new Button(this, Math.min(m.x + m.w - bs - 2, p.x + 4), y, { w: bs, h: bs, style: 'primary', icon: 'check', iconSize: bs * 0.5, iconTint: 0x3a0f2e, onTap: () => this.gs.confirmBuild(), sound: false });
-    ok.setUi({ disabled: !can });
+    ok.setUi({ disabled: !can }); this.confirmOk = ok;
     const no = new Button(this, Math.max(m.x + 2, p.x - bs - 4), y, { w: bs, h: bs, style: 'round', icon: 'close', iconSize: bs * 0.4, onTap: () => { this.gs.pending = null; } });
     const cost = text(this, p.x, y + (y < p.y ? -2 : bs + 2), `${T.name} · ${T.cost}`, 12 * u, { display: true, color: can ? C.gold : C.danger, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, y < p.y ? 1 : 0);
     cont.add([ok, no, cost]);
