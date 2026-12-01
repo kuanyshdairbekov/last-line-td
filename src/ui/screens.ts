@@ -3,9 +3,12 @@ import Phaser from 'phaser';
 import { Modal } from './panels';
 import { settings, VERSION, STUDIO, AUTHOR, type Quality } from '../settings';
 import { platform } from '../platform';
-import { MAXW } from '../game/data';
+
 import { C } from './theme';
 import { layout } from '../layout';
+import { audio } from '../audio';
+import { Button, text } from './widgets';
+import { fetchBoard, playerName, hasName, setPlayerName, validName, errorText } from '../net/leaderboard';
 
 type Scene = Phaser.Scene;
 export const BEST_KEY = 'last-line-best';
@@ -54,12 +57,76 @@ export function openHowTo(scene: Scene, onClose?: () => void) {
   return m.open();
 }
 
+/** Мировой рейтинг: вкладки «Неделя» / «Всё время», топ и место игрока. */
 export function openLeaderboard(scene: Scene, onClose?: () => void) {
-  const best = bestWave();
-  const m = new Modal(scene, { title: 'Лидерборд', onClose: onClose || (() => { /* закрыть */ }) });
-  m.paragraph('Скоро', { display: true, size: 20, color: C.pink });
-  m.paragraph('Мировой рейтинг игроков появится в ближайшем обновлении: очки за каждую партию, таблицы за неделю и за всё время.', { color: C.muted });
-  m.paragraph(best ? `Ваш лучший результат на этом устройстве:\nволна ${best} из ${MAXW}` : 'Сыграйте партию — ваш результат появится здесь.', { display: true, color: C.gold });
+  const L = layout(), u = L.u, rowH = Math.round(24 * u);
+  // сколько строк влезает в одну колонку: высота экрана минус заголовок, вкладки, кнопка имени и отступы
+  const rowsN = Math.max(3, Math.min(10, Math.floor((L.safe.h - 80 - 120 * u) / rowH) - 2));
+  const m = new Modal(scene, { title: 'Лидерборд', onClose: onClose || (() => { /* закрыть */ }), width: 400 * u, depth: 150 });
+  let box: { c: Phaser.GameObjects.Container; x: number; y: number; w: number } | null = null;
+  let list: Phaser.GameObjects.Container | null = null;
+  let period: 'week' | 'all' = 'week';
+  const render = () => {
+    if (!box || !box.c.scene) return;
+    list?.destroy();
+    const { c, x, y, w } = box;
+    list = scene.add.container(0, 0); c.add(list);
+    const msg = (t: string, col = C.muted) => list!.add(text(scene, x + w / 2, y + rowH * 2, t, 13 * u, { bold: false, color: col, align: 'center', wordWrap: { width: w - 20 } }).setOrigin(0.5, 0));
+    msg('Загрузка…');
+    const want = period;
+    fetchBoard(want).then(b => {
+      if (!list || !list.scene || want !== period) return;
+      list.removeAll(true);
+      if (!b.top.length) { msg(want === 'week' ? 'На этой неделе ещё никто не играл.\nСтаньте первым!' : 'Рейтинг пока пуст. Сыграйте первую партию!', C.fg); return; }
+      const rows = b.top.slice(0, rowsN);
+      const showMe = b.me && !rows.some(r => r.me);
+      rows.forEach((r, i) => row(list!, x, y + i * rowH, w, r.rank, r.name, r.score, r.won ? 'победа' : `волна ${r.wave}`, r.me));
+      if (showMe) {
+        list.add(text(scene, x + w / 2, y + rows.length * rowH + 2, '…', 12 * u, { color: C.muted }).setOrigin(0.5, 0));
+        row(list, x, y + (rows.length + 1) * rowH, w, b.me!.rank, playerName() || 'Вы', b.me!.score, '', true);
+      }
+    }).catch(e => { if (list?.scene) { list.removeAll(true); msg(errorText(e), C.danger); } });
+  };
+  const row = (c: Phaser.GameObjects.Container, x: number, y: number, w: number, rank: number, name: string, score: number, note: string, me: boolean) => {
+    const g = scene.add.graphics();
+    if (me) { g.fillStyle(C.pinkN, 0.22); g.fillRoundedRect(x, y + 1, w, rowH - 2, 8); }
+    const rc = rank === 1 ? C.gold : rank === 2 ? '#d8e1f0' : rank === 3 ? '#ffb38a' : C.muted;
+    c.add([g,
+      text(scene, x + 8, y + rowH / 2, `#${rank}`, 13 * u, { display: true, color: rc }).setOrigin(0, 0.5),
+      text(scene, x + 48 * u, y + rowH / 2, name, 13 * u, { color: me ? C.pink : C.fg }).setOrigin(0, 0.5),
+      text(scene, x + w - 92 * u, y + rowH / 2, note, 11 * u, { bold: false, color: C.muted }).setOrigin(1, 0.5),
+      text(scene, x + w - 8, y + rowH / 2, score.toLocaleString('ru-RU'), 13 * u, { display: true, color: C.gold }).setOrigin(1, 0.5)]);
+  };
+  m.choice<'week' | 'all'>('Период', 'flag', [{ value: 'week', label: 'Неделя' }, { value: 'all', label: 'Всё время' }], 'week', v => { period = v; render(); });
+  m.custom((rowsN + 2) * rowH, (c, x, y, w) => { box = { c, x, y, w }; render(); });
+  let nameBtn: Button | null = null;
+  m.custom(m.rowH, (c, x, y, w) => {
+    nameBtn = new Button(scene, x, y, { w, h: m.rowH, label: hasName() ? `Ваше имя: ${playerName()}` : 'Указать имя для рейтинга', icon: 'info', iconSize: m.rowH * 0.45, layout: 'row', labelSize: 14 * u,
+      onTap: () => openNameEntry(scene, () => { nameBtn?.setLabel(`Ваше имя: ${playerName()}`); render(); }) });
+    c.add(nameBtn);
+  });
+  return m.open();
+}
+
+/** Ввод имени для рейтинга. */
+export function openNameEntry(scene: Scene, onSaved?: () => void) {
+  let value = playerName();
+  const m = new Modal(scene, { title: 'Ваше имя', subtitle: 'Оно будет видно в мировом рейтинге. 2–16 символов.', depth: 220, onClose: () => { /* отмена */ } });
+  const save = () => {
+    if (!validName(value)) { scene.sound && audio.play('error'); platform.haptic('error'); return; }
+    setPlayerName(value); m.close(); onSaved?.();
+  };
+  m.input(value, 'Например, Сакура', v => { value = v; }, save);
+  m.buttons([{ label: 'Сохранить', icon: 'check', primary: true, onTap: save }]);
+  return m.open();
+}
+
+/** iPhone: Safari не даёт сайтам полноэкранный режим — объясняем установку на экран «Домой» (там нет адресной строки). */
+export function openInstallHint(scene: Scene, onClose?: () => void) {
+  const m = new Modal(scene, { title: 'На весь экран', onClose: onClose || (() => { /* закрыть */ }) });
+  m.paragraph('Safari на iPhone не разрешает сайтам скрывать адресную строку. Установите игру как приложение — тогда она откроется на весь экран:', { color: C.muted });
+  m.paragraph('1. Нажмите «Поделиться» внизу Safari (квадрат со стрелкой вверх).\n2. Выберите «На экран «Домой»» и нажмите «Добавить».\n3. Запускайте игру с новой иконки на рабочем столе.', { align: 'left', size: 14 });
+  m.paragraph('Прогресс и настройки сохранятся. Игра также работает без интернета.', { color: C.muted, size: 12 });
   return m.open();
 }
 

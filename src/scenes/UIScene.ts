@@ -8,7 +8,9 @@ import { platform } from '../platform';
 import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
 import { C } from '../ui/theme';
-import { openSettings, openHowTo, confirm, BEST_KEY } from '../ui/screens';
+import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, BEST_KEY } from '../ui/screens';
+import { Modal } from '../ui/panels';
+import { submitScore, hasName, errorText } from '../net/leaderboard';
 import type { GameScene } from './GameScene';
 
 const ROTATE_KEY = 'last-line-rotate-hint';
@@ -38,6 +40,7 @@ export class UIScene extends Phaser.Scene {
   create() {
     this.gs = this.scene.get('game') as GameScene;
     this.radialKey = ''; this.confirmKey = ''; this.chipsWave = -1; this.overlayKind = '';
+    this.submitted = false; this.endShown = false; this.endStatus = '';
     this.build();
     const relayout = () => { this.radialKey = ''; this.confirmKey = ''; this.chipsWave = -1; const k = this.overlayKind; this.overlayKind = ''; this.build(); if (k === 'pause') this.showPause(); else if (k === 'end') this.showEnd(this.S.won); };
     this.game.events.on(LAYOUT_EVENT, relayout);
@@ -82,8 +85,9 @@ export class UIScene extends Phaser.Scene {
       this.waveBtn = add(new Button(this, x, y, { w, h, style: 'primary', label: 'Волна', labelSize: Math.min(17, h * 0.34) * (w < 110 ? 0.85 : 1), kbd: 'Space',
         onTap: () => { this.gs.sim.startWave(); platform.haptic('medium'); }, onLong: () => this.waveTip(), sound: false }));
     };
-    const iconBtn = (icon: string, x: number, y: number, s: number, onTap: () => void, label?: string) =>
-      add(new Button(this, x, y, { w: s, h: s, icon, iconSize: s * 0.46, label, labelSize: s * 0.26, layout: label ? 'column' : 'center', onTap }));
+    const iconBtn = (icon: string, x: number, y: number, s: number, onTap: () => void, label?: string, h = s) =>
+      add(new Button(this, x, y, { w: s, h, icon, iconSize: Math.min(s, h) * 0.46, label, labelSize: Math.min(s, h) * 0.26, layout: label ? 'column' : 'center', onTap }));
+    const fsTap = () => { if (platform.fullscreenAvailable) platform.toggleFullscreen(); else openInstallHint(this); };
 
     if (L.mode === 'side') {
       const Lc = L.left, Rc = L.right;
@@ -92,12 +96,15 @@ export class UIScene extends Phaser.Scene {
       this.hp = add(new Stat(this, Lc.x, Lc.y, Lc.w, ph, 'heart', 'Замок', true));
       this.gold = add(new Stat(this, Lc.x, Lc.y + ph + gap, Lc.w, ph, 'coin', 'Золото'));
       this.waveStat = add(new Stat(this, Lc.x, Lc.y + 2 * (ph + gap), Lc.w, ph, 'flag', 'Волна'));
-      const ctrlH = Math.min(46 * u, Lc.w / 2.2);
-      const nCtrl = platform.fullscreenAvailable ? 3 : 2, cw = (Lc.w - (nCtrl - 1) * gap) / nCtrl;
+      // управление: на узкой колонке (телефон) — только «Скорость» и «Пауза», крупные и разнесённые;
+      // «Полный экран» там доступен из меню паузы. Пауза — справа, подальше от края экрана.
+      const wideCol = Lc.w >= 150 * u, showFs = wideCol && platform.fullscreenOffered;
+      const nCtrl = showFs ? 3 : 2, cgap = Math.max(gap, 10);
+      const cw = (Lc.w - (nCtrl - 1) * cgap) / nCtrl, ctrlH = Math.max(40, Math.min(50 * u, Lc.h * 0.14));
       const cy = Lc.y + Lc.h - ctrlH;
-      iconBtn('pause', Lc.x, cy, Math.min(cw, ctrlH), () => this.pause());
-      this.speedBtn = iconBtn('speed', Lc.x + cw + gap, cy, Math.min(cw, ctrlH), () => this.cycleSpeed(), '×1');
-      if (nCtrl === 3) this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', Lc.x + 2 * (cw + gap), cy, Math.min(cw, ctrlH), () => platform.toggleFullscreen());
+      this.speedBtn = iconBtn('speed', Lc.x, cy, cw, () => this.cycleSpeed(), '×1', ctrlH);
+      if (showFs) this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', Lc.x + cw + cgap, cy, cw, fsTap, undefined, ctrlH);
+      iconBtn('pause', Lc.x + (nCtrl - 1) * (cw + cgap), cy, cw, () => this.pause(), undefined, ctrlH);
       const top = Lc.y + 3 * (ph + gap) + gap, area = cy - gap - top;
       const mh = Math.min(72 * u, (area - 2 * gap) / 3), my = top + (area - (3 * mh + 2 * gap)) / 2;
       ABKEYS.forEach((k, i) => magicBtn(k, Lc.x, my + i * (mh + gap), Lc.w, mh));
@@ -108,7 +115,7 @@ export class UIScene extends Phaser.Scene {
       waveBtn(Rc.x, Rc.y + Rc.h - wh, Rc.w, wh);
     } else {
       const T = L.top, Tr = L.tray, s = T.h;
-      const nCtrl = platform.fullscreenAvailable ? 3 : 2;
+      const nCtrl = platform.fullscreenOffered ? 3 : 2;
       const statsW = T.w - nCtrl * (s + gap);
       const hpW = statsW * 0.44, gw = (statsW - hpW - 2 * gap) / 2;
       this.hp = add(new Stat(this, T.x, T.y, hpW, s, 'heart', 'Замок', true));
@@ -116,7 +123,7 @@ export class UIScene extends Phaser.Scene {
       this.waveStat = add(new Stat(this, T.x + hpW + gw + 2 * gap, T.y, gw, s, 'flag', 'Волна'));
       let bx = T.x + statsW + gap;
       this.speedBtn = iconBtn('speed', bx, T.y, s, () => this.cycleSpeed(), '×1'); bx += s + gap;
-      if (nCtrl === 3) { this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', bx, T.y, s, () => platform.toggleFullscreen()); bx += s + gap; }
+      if (nCtrl === 3) { this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', bx, T.y, s, fsTap); bx += s + gap; }
       iconBtn('pause', bx, T.y, s, () => this.pause());
       if (L.trayRows === 1) {
         const unit = (Tr.w - 7 * gap) / (7 + 1.7);
@@ -372,8 +379,9 @@ export class UIScene extends Phaser.Scene {
       { label: 'Как играть', icon: 'info', onTap: () => this.sub(openHowTo) }
     ];
     if (platform.fullscreenAvailable) items.push({ label: platform.isFullscreen ? 'Окно' : 'Полный экран', icon: platform.isFullscreen ? 'fs_exit' : 'fs', onTap: () => { platform.toggleFullscreen(); } });
+    else if (platform.fullscreenOffered) items.push({ label: 'Полный экран', icon: 'fs', onTap: () => this.sub(openInstallHint) });
     items.push({ label: 'В меню', icon: 'home', onTap: () => confirm(this, 'Выйти в меню?', 'Текущая партия будет потеряна.', 'Выйти', () => this.gs.toMenu()) });
-    this.modal('Пауза', C.gold, `Волна ${this.S.wave} из ${MAXW} · золото ${this.S.gold}`, items);
+    this.modal('Пауза', C.gold, `Волна ${this.S.wave} из ${MAXW} · очки ${this.S.score.toLocaleString('ru-RU')}`, items);
     this.overlayKind = 'pause';
   }
 
@@ -387,12 +395,47 @@ export class UIScene extends Phaser.Scene {
     const S = this.S;
     let best = 0;
     try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; if (S.wave > best) { best = S.wave; localStorage.setItem(BEST_KEY, String(best)); } } catch { best = Math.max(best, S.wave); }
-    const body = (won ? `Вы отбили все ${MAXW} волн.` : `Вы продержались до волны ${S.wave} из ${MAXW}.`) + `\nПобеждено врагов: ${S.kills} · лучший результат: волна ${best}`;
-    this.modal(won ? 'Рубеж удержан' : 'Замок пал', won ? C.gold : C.rose, body, [
+    const body = (won ? `Вы отбили все ${MAXW} волн.` : `Вы продержались до волны ${S.wave} из ${MAXW}.`) + `\nПобеждено врагов: ${S.kills} · лучшая волна: ${best}`;
+    const first = this.overlayKind !== 'end' && !this.endShown;   // при перестройке экрана — без повторной вибрации и отправки
+    this.closeOverlay(); this.hideTip();
+    const u = layout().u;
+    const m = new Modal(this, { title: won ? 'Рубеж удержан' : 'Замок пал', titleColor: won ? C.gold : C.rose, subtitle: body });
+    m.custom(Math.round(58 * u), (c, x, y, w) => {
+      c.add(text(this, x + w / 2, y, `Очки: ${S.score.toLocaleString('ru-RU')}`, 22 * u, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 5 }).setOrigin(0.5, 0));
+      const status = this.endStatusText = text(this, x + w / 2, y + 30 * u, this.endStatus, 12.5 * u, { bold: false, color: C.muted, align: 'center', wordWrap: { width: w } }).setOrigin(0.5, 0);
+      c.add(status);
+    });
+    // статус пишется в текущий текст экрана итогов (экран может перестроиться, пока идёт отправка)
+    const setStatus = (t: string) => { this.endStatus = t; if (this.endStatusText?.scene) this.endStatusText.setText(t); };
+    const submit = () => {
+      if (this.submitted) return;
+      this.submitted = true;
+      setStatus('Отправка результата…');
+      submitScore({ score: S.score, wave: S.wave, kills: S.kills, won, duration: Math.round(S.time) })
+        .then(r => setStatus(`Место: #${r.rankWeek} за неделю · #${r.rankAll} за всё время`))
+        .catch(e => { this.submitted = false; setStatus(errorText(e)); });
+    };
+    const needName = !hasName() && S.score > 0 && !this.submitted;
+    m.buttons([
       { label: 'Играть снова', icon: 'restart', primary: true, onTap: () => this.gs.restartGame() },
       { label: 'В меню', icon: 'home', onTap: () => this.gs.toMenu() }
-    ]);
+    ], 2);
+    m.buttons([needName
+      ? { label: 'Попасть в рейтинг', icon: 'flag', onTap: () => openNameEntry(this, () => { submit(); this.showEnd(won); }) }
+      : { label: 'Лидерборд', icon: 'flag', onTap: () => openLeaderboard(this) }]);
+    m.open();
+    this.overlay = m.root;
     this.overlayKind = 'end';
-    platform.haptic(won ? 'success' : 'error');
+    if (first) {
+      this.endShown = true;
+      platform.haptic(won ? 'success' : 'error');
+      if (S.score <= 0) setStatus('Наберите очки, чтобы попасть в рейтинг.');
+      else if (hasName()) submit();
+      else setStatus('Укажите имя, чтобы попасть в мировой рейтинг.');
+    }
   }
+  private submitted = false;
+  private endShown = false;
+  private endStatus = '';
+  private endStatusText: Phaser.GameObjects.Text | null = null;
 }

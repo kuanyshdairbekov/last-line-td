@@ -4,8 +4,8 @@ import {
   CELL, COLS, ROWS, MAXW, MAXHP, MAXL, FORT, FLY, FLAMES, W, H,
   TOWERS, ENEMY, EORDER, ABIL, MODES, DEATH_COLOR,
   type TowerType, type EnemyType, type AbilityType, type TargetMode
-} from './data';
-import { TOTAL, blocked, posAt } from './path';
+} from './data.js';
+import { TOTAL, blocked, posAt } from './path.js';
 
 export interface Tower {
   id: number; type: TowerType; level: number; c: number; r: number; x: number; y: number;
@@ -38,7 +38,7 @@ export interface State {
   gold: number; lives: number; wave: number; towers: Tower[]; enemies: Enemy[]; proj: Projectile[]; fx: Fx[]; meteors: Meteor[];
   queue: EnemyType[]; spawnT: number; interval: number; active: boolean; over: boolean; won: boolean; speed: number; paused: boolean;
   sel: Tower | null; build: TowerType | null; cast: AbilityType | null; time: number; occ: (Tower | null)[][];
-  flash: number; shake: number; gate: number; dying: number; dyT: number; kills: number; banner: Banner | null; waveTotal: number;
+  flash: number; shake: number; gate: number; dying: number; dyT: number; kills: number; score: number; banner: Banner | null; waveTotal: number;
   cd: Record<AbilityType, number>;
 }
 
@@ -89,7 +89,7 @@ export class Sim {
     this.S = {
       gold: 150, lives: MAXHP, wave: 0, towers: [], enemies: [], proj: [], fx: [], meteors: [], queue: [], spawnT: 0, interval: 0.8,
       active: false, over: false, won: false, speed: 1, paused: false, sel: null, build: null, time: 0, occ,
-      flash: 0, shake: 0, gate: 0, dying: 0, dyT: 0, kills: 0, cast: null, banner: null, waveTotal: 0,
+      flash: 0, shake: 0, gate: 0, dying: 0, dyT: 0, kills: 0, score: 0, cast: null, banner: null, waveTotal: 0,
       cd: { meteor: 0, freeze: 0, repair: 0 }
     };
   }
@@ -109,7 +109,7 @@ export class Sim {
     for (let i = 0; i < c.boss; i++) q.push('boss');
     S.queue = q; S.spawnT = 0; S.interval = Math.max(0.22, 0.8 - S.wave * 0.02); S.active = true;
     S.waveTotal = (early ? S.waveTotal : 0) + q.length;
-    if (early) { const bonus = 15 + 2 * S.wave; S.gold += bonus; S.fx.push({ k: 't', x: 90, y: 360, txt: '+' + bonus + ' за скорость', life: 1.4, max: 1.4 }); }
+    if (early) { const bonus = 15 + 2 * S.wave; S.gold += bonus; S.score += bonus * 5; S.fx.push({ k: 't', x: 90, y: 360, txt: '+' + bonus + ' за скорость', life: 1.4, max: 1.4 }); }
     const nt = newTypes(S.wave);
     S.banner = { t: 2.6, max: 2.6, title: 'Волна ' + S.wave, sub: c.boss ? 'Приближается Демон-лорд' : nt.length ? 'Новый враг: ' + nt.join(', ') : '', color: c.boss ? '#ff6a8a' : '#ffd36a' };
     this.ev.sfx(c.boss ? 'boss' : 'wave');
@@ -195,7 +195,7 @@ export class Sim {
     e.hp -= e.armor ? Math.max(d - e.armor, d * 0.3) : d;
     e.hit = 0.08;
     if (e.hp <= 0) {
-      e.dead = true; S.gold += e.rew; S.kills++; this.ev.sfx('kill');
+      e.dead = true; S.gold += e.rew; S.kills++; S.score += e.rew * 10; this.ev.sfx('kill');
       const col = DEATH_COLOR[e.type], n = e.type === 'boss' ? 24 : 8;
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = 30 + Math.random() * 70; S.fx.push({ k: 'p', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5, max: 0.5, color: col }); }
       S.fx.push({ k: 't', x: e.x, y: e.y - 8, txt: '+' + e.rew, life: 0.8, max: 0.8 });
@@ -367,7 +367,7 @@ export class Sim {
 
     if (S.active && !S.queue.length && !S.enemies.length) {
       S.active = false; S.waveTotal = 0;
-      S.gold += 12 + S.wave;
+      S.gold += 12 + S.wave; S.score += 100 * S.wave;
       if (S.wave >= MAXW) this.endGame(true); else this.ev.sfx('clear');
       this.ev.ui(true);
     }
@@ -376,6 +376,7 @@ export class Sim {
   private endGame(won: boolean) {
     const S = this.S;
     S.over = true; S.won = won; S.active = false;
+    if (won) S.score += Math.max(0, S.lives) * 500;   // бонус за уцелевший замок
     this.ev.sfx(won ? 'win' : 'click');
     this.ev.end(won);
     this.ev.ui(true);

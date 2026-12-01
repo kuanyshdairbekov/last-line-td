@@ -7,7 +7,8 @@ import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
 import { Button, text } from '../ui/widgets';
 import { C, FONT } from '../ui/theme';
 import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
-import { openSettings, openAbout, openLeaderboard, bestWave } from '../ui/screens';
+import { flushPending } from '../net/leaderboard';
+import { openSettings, openAbout, openLeaderboard, openInstallHint, bestWave } from '../ui/screens';
 
 interface Heroine { img: Phaser.GameObjects.Image; baseY: number; ph: number; }
 
@@ -34,6 +35,7 @@ export class MenuScene extends Phaser.Scene {
     this.events.once('shutdown', () => { this.game.events.off(LAYOUT_EVENT, relayout); unsub(); document.removeEventListener('keydown', onKey); });
     platform.setBack(null);
     audio.playMusic('music_menu', 0.3);
+    flushPending();   // результат, сыгранный без сети, уходит в рейтинг при следующем открытии меню
     this.cameras.main.fadeIn(this.intro ? 450 : 200, 19, 13, 36);
   }
 
@@ -122,6 +124,7 @@ export class MenuScene extends Phaser.Scene {
       { icon: audio.sfxOn ? 'sound' : 'mute', on: () => audio.setSfx(!audio.sfxOn) }
     ];
     if (platform.fullscreenAvailable) quick.push({ icon: platform.isFullscreen ? 'fs_exit' : 'fs', on: () => { platform.toggleFullscreen(); this.time.delayedCall(300, () => this.build()); } });
+    else if (platform.fullscreenOffered) quick.push({ icon: 'fs', on: () => this.modal(openInstallHint) });
     quick.forEach((q, i) => new Button(this, S.x + 10 * u + i * (small + sgap), S.y + S.h - small - 8 * u, { w: small, h: small, icon: q.icon, iconSize: small * 0.46, onTap: q.on }));
     const credit = text(this, S.x + S.w - 10 * u, S.y + S.h - 8 * u, `${STUDIO} · автор: ${AUTHOR} · v${VERSION}`, 10.5 * u, { bold: false, color: C.muted, wordWrap: { width: S.w - quick.length * (small + sgap) - 40 * u }, align: 'right' }).setOrigin(1, 1);
     if (credit.width > S.w * 0.55) credit.setFontSize(Math.round(9.5 * u));

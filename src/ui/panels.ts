@@ -126,6 +126,25 @@ export class Modal {
 
   custom(h: number, build: Row['build'], full = true) { this.rows.push({ h, build, full }); return this; }
 
+  /** Текстовое поле: настоящий HTML-input поверх холста (нормальная клавиатура на телефоне, вставка, IME). */
+  input(value: string, placeholder: string, onChange: (v: string) => void, onEnter?: () => void) {
+    const h = this.rowH, u = this.u;
+    this.rows.push({ h, full: true, build: (c, x, y, w) => {
+      const g = this.scene.add.graphics(); panel(g, x, y, w, h, 12, { fill: 0x120a26, border: C.pinkN }); c.add(g);
+      const el = document.createElement('input');
+      el.type = 'text'; el.value = value; el.placeholder = placeholder; el.maxLength = 16; el.enterKeyHint = 'done';
+      el.style.cssText = `position:fixed;left:${x + 10}px;top:${y + 4}px;width:${w - 20}px;height:${h - 8}px;z-index:10;background:transparent;border:0;outline:0;` +
+        `color:#f6f0ff;font:800 ${Math.round(17 * u)}px Rubik, system-ui, sans-serif;text-align:center;-webkit-user-select:text;user-select:text;`;
+      el.addEventListener('input', () => onChange(el.value));
+      el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { el.blur(); onEnter?.(); } });
+      document.body.appendChild(el);
+      // фокус — не на iOS (там клавиатура откроется только по касанию пользователя)
+      if (!platform.isIOS) setTimeout(() => el.focus(), 50);
+      this.root.once('destroy', () => el.remove());
+    } });
+    return this;
+  }
+
   private contentW() { const L = layout(); return Math.min(this.o.width ?? 360 * this.u, L.safe.w - 60); }
 
   /** Раскладывает строки и показывает панель. */
