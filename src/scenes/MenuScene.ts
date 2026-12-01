@@ -1,65 +1,134 @@
 import Phaser from 'phaser';
-import { ATLAS } from '../assets';
-import { RUNE_FRAMES, MAXW } from '../game/data';
+import { ATLAS, hex } from '../assets';
+import { RUNE_FRAMES, TKEYS, TOWERS, MAXW } from '../game/data';
 import { audio } from '../audio';
 import { platform } from '../platform';
 import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
 import { Button, text } from '../ui/widgets';
-import { C } from '../ui/theme';
+import { C, FONT } from '../ui/theme';
+import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
+import { openSettings, openAbout, openLeaderboard, bestWave } from '../ui/screens';
 
-const BEST_KEY = 'last-line-best';
+interface Heroine { img: Phaser.GameObjects.Image; baseY: number; ph: number; }
 
-/** Титульный экран: название, рекорд, кнопки. Полноценное меню (лидерборд, настройки, авторы) — этап 2. */
+/** Главное меню: название, героини, кнопки разделов. При первом входе — анимированное вступление. */
 export class MenuScene extends Phaser.Scene {
   private petals: Phaser.GameObjects.Image[] = [];
   private runeA?: Phaser.GameObjects.Image;
   private runeB?: Phaser.GameObjects.Image;
+  private heroines: Heroine[] = [];
+  private intro = false;
+  private modalOpen = false;
 
   constructor() { super('menu'); }
 
+  init(data: { intro?: boolean }) { this.intro = !!data?.intro; }
+
   create() {
     this.build();
-    const relayout = () => this.build();
+    const relayout = () => { this.intro = false; this.modalOpen = false; this.build(); };
     this.game.events.on(LAYOUT_EVENT, relayout);
-    this.events.once('shutdown', () => this.game.events.off(LAYOUT_EVENT, relayout));
+    const unsub = settings.onChange(() => { if (!this.modalOpen) this.build(); });
+    const onKey = (e: KeyboardEvent) => { if (!this.modalOpen && (e.code === 'Space' || e.key === 'Enter')) { e.preventDefault(); this.start(); } };
+    document.addEventListener('keydown', onKey);
+    this.events.once('shutdown', () => { this.game.events.off(LAYOUT_EVENT, relayout); unsub(); document.removeEventListener('keydown', onKey); });
     platform.setBack(null);
     audio.playMusic('music_menu', 0.3);
-    const onKey = (e: KeyboardEvent) => { if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); this.start(); } };
-    document.addEventListener('keydown', onKey);
-    this.events.once('shutdown', () => document.removeEventListener('keydown', onKey));
+    this.cameras.main.fadeIn(this.intro ? 450 : 200, 19, 13, 36);
   }
 
-  private start() { audio.play('click'); platform.haptic('medium'); this.scene.start('game'); }
+  start() { if (this.modalOpen) return; audio.play('click'); platform.haptic('medium'); this.scene.start('game'); }
+
+  private modal(open: (s: Phaser.Scene, onClose: () => void) => unknown) {
+    this.modalOpen = true;
+    open(this, () => { this.modalOpen = false; this.build(); });
+  }
 
   private build() {
     this.children.removeAll(true);
+    this.tweens.killAll();
     cssCamera(this.cameras.main);
-    const L = layout(), u = L.u, cx = L.safe.x + L.safe.w / 2, cy = L.safe.y + L.safe.h / 2;
-    const k = Math.min(L.safe.w / 640, L.safe.h / 400) * 1.15;
-    this.runeA = this.add.image(cx, cy - 30 * u, ATLAS, 'rune_meteor_a_0').setScale(0.9 * k).setTint(0xff9ad0).setAlpha(0.5);
-    this.runeB = this.add.image(cx, cy - 30 * u, ATLAS, 'rune_meteor_b_0').setScale(0.9 * k).setTint(0xffe9a8).setAlpha(0.45);
+    const L = layout(), u = L.u, S = L.safe;
+    const wide = L.cssW > L.cssH * 1.15;
+    const k = Math.min(S.w / 640, S.h / 400);
 
-    const big = Math.min(46 * u, L.safe.w / 12);
-    const title = text(this, cx, cy - big * 0.9, 'ПОСЛЕДНИЙ РУБЕЖ', big, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 8 }).setOrigin(0.5);
-    text(this, cx, title.y - title.height / 2 - 4, '最後の砦', big * 0.42, { color: C.pink, stroke: '#2a1a3d', strokeThickness: 5, fontFamily: '"M PLUS Rounded 1c", sans-serif' }).setOrigin(0.5, 1);
-    let best = 0; try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch { /* ignore */ }
-    text(this, cx, title.y + title.height / 2 + 4, best ? `Лучший результат: волна ${best} из ${MAXW}` : `Защитите замок от ${MAXW} волн осады`, 14 * u, { bold: false, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0);
+    // ключевой арт на весь экран + затемнение под текстом и кнопками
+    const ka = this.add.image(L.cssW / 2, L.cssH / 2, 'keyart');
+    ka.setScale(Math.max(L.cssW / ka.width, L.cssH / ka.height));
+    const shade = this.add.graphics();
+    if (wide) {
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0.55, 0, 0.75, 0.2); shade.fillRect(0, 0, L.cssW * 0.62, L.cssH);
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0, 0.7, 0, 0.7); shade.fillRect(L.cssW * 0.5, 0, L.cssW * 0.5, L.cssH);
+    } else {
+      shade.fillGradientStyle(0x130d24, 0x130d24, 0x130d24, 0x130d24, 0.5, 0.5, 0.85, 0.85); shade.fillRect(0, 0, L.cssW, L.cssH);
+    }
+    this.runeA = undefined; this.runeB = undefined;
+    void k;
 
-    const bw = Math.min(260 * u, L.safe.w - 40), bh = Math.max(48, 52 * u);
-    const by = Math.min(L.safe.y + L.safe.h - bh * 2 - 30 * u, title.y + title.height / 2 + 44 * u);
-    new Button(this, cx - bw / 2, by, { w: bw, h: bh, style: 'primary', label: 'Играть', labelSize: 20 * u, onTap: () => this.start(), sound: false });
-    const small = bh * 0.86, gap = 10 * u;
-    const opts: { icon: string; on: () => void }[] = [
-      { icon: audio.musicOn ? 'music' : 'music_off', on: () => { audio.setMusic(!audio.musicOn); this.build(); } },
-      { icon: audio.sfxOn ? 'sound' : 'mute', on: () => { audio.setSfx(!audio.sfxOn); this.build(); } }
+    // название и героини: слева в альбомной ориентации, сверху в портретной
+    const artW = wide ? S.w * 0.6 : S.w, artX = S.x, artCx = artX + artW / 2;
+    const big = Math.min(50 * u, artW / 10.5);
+    const titleY = wide ? S.y + S.h * 0.2 : S.y + S.h * 0.11;
+    const jp = text(this, artCx, titleY - big * 0.62, '最後の砦', big * 0.42, { color: C.pink, stroke: '#2a1a3d', strokeThickness: 5, fontFamily: FONT.jp }).setOrigin(0.5, 1);
+    const title = text(this, artCx, titleY, 'ПОСЛЕДНИЙ РУБЕЖ', big, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 8 }).setOrigin(0.5);
+    if (title.width > artW - 24 * u) title.setFontSize(Math.floor(big * (artW - 24 * u) / title.width));
+    const best = bestWave();
+    const tag = text(this, artCx, titleY + big * 0.66, best ? `Лучший результат: волна ${best} из ${MAXW}` : `Удержите замок 30 волн осады`, 14 * u, { bold: false, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0);
+
+    // героини (ИИ-арт), слегка покачиваются
+    this.heroines = [];
+    const hh = Math.min(wide ? S.h * 0.38 : S.h * 0.24, 220 * u);
+    const hy = wide ? S.y + S.h * 0.66 : S.y + S.h * 0.34;
+    const spacing = Math.min(artW / 4.2, hh * 0.8);
+    TKEYS.forEach((t, i) => {
+      const x = artCx + (i - 1.5) * spacing, y = hy + Math.abs(i - 1.5) * -10 * u;
+      const glow = this.add.ellipse(x, y + hh * 0.46, hh * 0.62, hh * 0.13, hex(TOWERS[t].color), 0.35);
+      const img = this.add.image(x, y, `icon_tower_${t}`);
+      img.setScale(hh / img.height);
+      this.heroines.push({ img, baseY: y, ph: i * 1.3 });
+      if (this.intro) {
+        img.setAlpha(0).setY(y + 34 * u); glow.setAlpha(0);
+        this.tweens.add({ targets: img, y, alpha: 1, delay: 500 + i * 110, duration: 520, ease: 'Back.Out' });
+        this.tweens.add({ targets: glow, alpha: 0.35, delay: 500 + i * 110, duration: 520 });
+      }
+    });
+
+    if (this.intro) {
+      [jp, title, tag].forEach((o, i) => { const ty = o.y; o.setAlpha(0).setY(ty - 26 * u); this.tweens.add({ targets: o, y: ty, alpha: 1, delay: 80 + i * 140, duration: 520, ease: 'Back.Out' }); });
+      title.setScale(1.15); this.tweens.add({ targets: title, scale: 1, delay: 80, duration: 650, ease: 'Back.Out' });
+    }
+
+    // кнопки разделов
+    const bw = wide ? Math.min(280 * u, S.w * 0.34) : Math.min(300 * u, S.w - 40);
+    const bh = Math.max(46, (wide ? Math.min(52 * u, S.h / 7.4) : 52 * u)), gap = 10 * u;
+    const bx = wide ? S.x + S.w * 0.6 + (S.w * 0.4 - bw) / 2 : S.x + (S.w - bw) / 2;
+    const total = 4 * bh + 3 * gap;
+    const by = wide ? S.y + (S.h - total) / 2 - 10 * u : Math.min(S.y + S.h - total - 70 * u, hy + 70 * u);
+    const items: { label: string; icon: string; primary?: boolean; on: () => void }[] = [
+      { label: 'Играть', icon: 'play', primary: true, on: () => this.start() },
+      { label: 'Лидерборд', icon: 'flag', on: () => this.modal(openLeaderboard) },
+      { label: 'Настройки', icon: 'menu', on: () => this.modal(openSettings) },
+      { label: 'Об игре', icon: 'info', on: () => this.modal(openAbout) }
     ];
-    if (platform.fullscreenAvailable) opts.push({ icon: platform.isFullscreen ? 'fs_exit' : 'fs', on: () => platform.toggleFullscreen() });
-    const rw = opts.length * small + (opts.length - 1) * gap;
-    opts.forEach((o, i) => new Button(this, cx - rw / 2 + i * (small + gap), by + bh + 14 * u, { w: small, h: small, icon: o.icon, iconSize: small * 0.46, onTap: o.on }));
+    items.forEach((it, i) => {
+      const b = new Button(this, bx, by + i * (bh + gap), { w: bw, h: bh, label: it.label, icon: it.icon, iconSize: bh * 0.44, iconTint: it.primary ? 0x3a0f2e : undefined, style: it.primary ? 'primary' : 'normal', layout: 'row', labelSize: (it.primary ? 19 : 16) * u, onTap: it.on, sound: !it.primary });
+      if (this.intro) { b.setAlpha(0); b.x += 30 * u; this.tweens.add({ targets: b, alpha: 1, x: bx, delay: 700 + i * 90, duration: 420, ease: 'Cubic.Out' }); }
+    });
 
-    text(this, L.safe.x + L.safe.w - 8, L.safe.y + L.safe.h - 6, 'Автор проекта — Куаныш Даирбеков', 11 * u, { bold: false, color: C.muted }).setOrigin(1, 1);
+    // быстрые переключатели и подписи
+    const small = Math.max(40, 42 * u), sgap = 8 * u;
+    const quick: { icon: string; on: () => void }[] = [
+      { icon: audio.musicOn ? 'music' : 'music_off', on: () => audio.setMusic(!audio.musicOn) },
+      { icon: audio.sfxOn ? 'sound' : 'mute', on: () => audio.setSfx(!audio.sfxOn) }
+    ];
+    if (platform.fullscreenAvailable) quick.push({ icon: platform.isFullscreen ? 'fs_exit' : 'fs', on: () => { platform.toggleFullscreen(); this.time.delayedCall(300, () => this.build()); } });
+    quick.forEach((q, i) => new Button(this, S.x + 10 * u + i * (small + sgap), S.y + S.h - small - 8 * u, { w: small, h: small, icon: q.icon, iconSize: small * 0.46, onTap: q.on }));
+    const credit = text(this, S.x + S.w - 10 * u, S.y + S.h - 8 * u, `${STUDIO} · автор: ${AUTHOR} · v${VERSION}`, 10.5 * u, { bold: false, color: C.muted, wordWrap: { width: S.w - quick.length * (small + sgap) - 40 * u }, align: 'right' }).setOrigin(1, 1);
+    if (credit.width > S.w * 0.55) credit.setFontSize(Math.round(9.5 * u));
+
     this.petals = [];
-    for (let i = 0; i < 26; i++) this.petals.push(this.add.image(0, 0, ATLAS, 'petal').setScale(0.5 * k * 1.4));
+    for (let i = 0; i < 26; i++) this.petals.push(this.add.image(-50, -50, ATLAS, 'petal').setScale(0.5 * Math.max(1, k) * 1.4));
+    this.intro = false;
   }
 
   update(time: number) {
@@ -67,6 +136,7 @@ export class MenuScene extends Phaser.Scene {
     const fr = (r: number) => Math.floor(((r % step) + step) % step / step * RUNE_FRAMES);
     this.runeA?.setFrame(`rune_meteor_a_${fr(tm * 0.5)}`);
     this.runeB?.setFrame(`rune_meteor_b_${fr(-tm * 0.8)}`);
+    for (const h of this.heroines) if (!this.tweens.isTweening(h.img)) h.img.setY(h.baseY + Math.sin(tm * 2.2 + h.ph) * 3);
     for (let i = 0; i < this.petals.length; i++) {
       const p = this.petals[i];
       p.setPosition(((i * 97 + tm * (24 + (i % 5) * 6)) % (L.cssW + 40)) - 20, ((i * 53.7 + tm * (16 + (i % 4) * 4)) % L.cssH) + Math.sin(tm * 1.3 + i) * 12);

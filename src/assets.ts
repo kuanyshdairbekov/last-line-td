@@ -10,8 +10,8 @@ export const SFX_KEYS = [
 export const MUSIC_KEYS = ['music_menu', 'music_battle'];
 
 export const icon = {
-  tower: (k: string) => `assets/icons/tower_${k}.png`,
-  enemy: (k: string) => `assets/icons/enemy_${k}.png`
+  tower: (k: string) => `assets/art/heroine_${k}.webp`,
+  enemy: (k: string) => `assets/art/enemy_${k}.webp`
 };
 
 /** Перевод '#rrggbb' в число для setTint. */
