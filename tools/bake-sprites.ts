@@ -7,6 +7,7 @@ import type { G } from './art/helpers';
 import { towerBase, towerGlow, towerRune, towerBody, towerWeapon, frostCrystal, frostCrystalGlow, towerFull, RECOIL_STEPS } from './art/towers';
 import { enemyFrame, slowRing, healerAura, armorIcon } from './art/enemies';
 import * as world from './art/world';
+import { ICONS, drawIcon, appIcon } from './art/ui';
 import {
   TKEYS, EORDER, ENEMY, ENEMY_LIFT, W, H,
   TOWER_FRAMES, ENEMY_FRAMES, RUNE_FRAMES, FLAME_FRAMES, BANNER_FRAMES
@@ -95,6 +96,9 @@ add('m_trail', -7, -119, 49, 7, world.meteorTrail);
 add('petal', -4, -3, 4, 3, world.petal);
 add('banner_bg', 0, 0, W, 92, world.bannerBg);
 
+// ---------- иконки интерфейса (сетка 24 → 104 px) ----------
+for (const name of Object.keys(ICONS)) add(`ui_${name}`, -26, -26, 26, 26, g => { g.scale(2, 2); drawIcon(g, name); });
+
 // ---------- рендер и упаковка ----------
 interface Rendered { spec: Spec; canvas: Canvas; tx: number; ty: number; tw: number; th: number; sw: number; sh: number; }
 
@@ -171,6 +175,12 @@ function main() {
     const E = ENEMY[t], c = createCanvas(64, 64), g = c.getContext('2d') as unknown as G, sc = 44 / (3 * E.r);
     g.translate(32, 34 + 0.375 * E.r * sc); g.scale(sc, sc); enemyFrame(g, t, Math.sin(1), 0);
     writeFileSync(join(OUT, 'icons', `enemy_${t}.png`), c.toBuffer('image/png'));
+  }
+  // иконки приложения (PWA, Telegram)
+  mkdirSync(join(OUT, '..', 'icons'), { recursive: true });
+  for (const [file, size, mask] of [['icon-192.png', 192, false], ['icon-512.png', 512, false], ['maskable-512.png', 512, true], ['apple-touch-icon.png', 180, true]] as const) {
+    const c = createCanvas(size, size); appIcon(c.getContext('2d') as unknown as G, size, mask);
+    writeFileSync(join(OUT, '..', 'icons', file), c.toBuffer('image/png'));
   }
   console.log('Готово.');
 }
