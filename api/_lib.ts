@@ -1,19 +1,42 @@
 // Общий код функций лидерборда. Файлы с «_» Vercel не публикует как отдельные функции.
-// Хранилище — Upstash Redis через REST (переменные окружения задаёт интеграция Vercel Marketplace).
+// Хранилище — Redis из Vercel Marketplace: REDIS_URL (TCP, клиент `redis`) или Upstash REST (KV_REST_API_* / UPSTASH_REDIS_REST_*).
 
+import { createClient } from 'redis';
 import { mockExec } from './_mock.js';
 
-const env = () => ({ url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '', token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '' });
+const env = () => ({
+  tcp: process.env.REDIS_URL || process.env.KV_URL || '',
+  url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '',
+  token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || ''
+});
 /** LLT_DEV_MOCK=1 — хранилище в памяти для локальной разработки (vite dev). */
-const mock = () => process.env.LLT_DEV_MOCK === '1' && !env().url;
+const mock = () => process.env.LLT_DEV_MOCK === '1' && !env().url && !env().tcp;
 
-export const storageReady = () => mock() || !!(env().url && env().token);
+export const storageReady = () => mock() || !!env().tcp || !!(env().url && env().token);
 
 type Cmd = (string | number)[];
+
+// TCP-соединение переживает «тёплые» вызовы функции — переподключаемся только при обрыве
+interface Tcp { sendCommand(args: string[]): Promise<unknown>; }
+let tcpClient: Promise<Tcp> | null = null;
+function tcp() {
+  if (!tcpClient) {
+    const c = createClient({ url: env().tcp, socket: { connectTimeout: 5000, reconnectStrategy: false } });
+    c.on('error', () => { tcpClient = null; });
+    tcpClient = c.connect().then(() => c as unknown as Tcp).catch(e => { tcpClient = null; throw e; });
+  }
+  return tcpClient;
+}
+
 /** Несколько команд Redis одним запросом. */
 export async function redis(cmds: Cmd[]): Promise<unknown[]> {
   if (mock()) return cmds.map(mockExec);
-  const { url, token } = env();
+  const { tcp: tcpUrl, url, token } = env();
+  if (tcpUrl) {
+    const c = await tcp();
+    // команды отправляются конвейером (клиент сам объединяет параллельные запросы)
+    return Promise.all(cmds.map(cmd => c.sendCommand(cmd.map(String))));
+  }
   const r = await fetch(`${url}/pipeline`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
