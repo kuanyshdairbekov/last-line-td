@@ -8,7 +8,9 @@ import { blocked } from '../game/path';
 import { Sim, stat, type Tower, type Enemy } from '../game/sim';
 import { ImagePool, TextPool } from '../render/pool';
 import { audio } from '../audio';
-import { hud } from '../ui/hud';
+import { platform } from '../platform';
+import { layout, LAYOUT_EVENT } from '../layout';
+import type { UIScene } from './UIScene';
 
 const TAU = Math.PI * 2, RUNE_STEP = Math.PI / 3;
 const INK = 0x2a1a3d;
@@ -18,30 +20,33 @@ const runeFrame = (rot: number) => { const f = rot / RUNE_STEP % 1; return Math.
 const CRYSTAL_Y = (tm: number) => -8 + Math.sin(tm * 3) * 1.5;
 
 // слои отрисовки
-const D = { portal: 1, fort: 2, fortFx: 3, under: 5, units: 10, fly: 500, bars: 600, proj: 700, fx: 710, text: 720, meteor: 730, cursor: 740, petals: 750, flash: 800, banner: 810, pause: 820 };
+const D = { portal: 1, fort: 2, fortFx: 3, under: 5, units: 10, fly: 500, bars: 600, proj: 700, fx: 710, text: 720, meteor: 730, cursor: 740, petals: 750, flash: 800, banner: 810 };
 
 export interface Hover { c: number; r: number; px: number; py: number; }
+
+const LONG_MS = 450, DRAG_PX = 12;
 
 export class GameScene extends Phaser.Scene {
   sim!: Sim;
   hover: Hover | null = null;
+  /** клетка, выбранная касанием и ждущая подтверждения постройки */
+  pending: { c: number; r: number } | null = null;
   private pool!: ImagePool;
   private texts!: TextPool<object>;
   private g!: Phaser.GameObjects.Graphics;      // кольца, полоски HP, прицелы
   private under!: Phaser.GameObjects.Graphics;  // радиусы под героинями
   private fort!: Phaser.GameObjects.Image;
   private flashRect!: Phaser.GameObjects.Rectangle;
-  private pauseRect!: Phaser.GameObjects.Rectangle;
-  private pauseText!: Phaser.GameObjects.Text;
   private bannerBg!: Phaser.GameObjects.Image;
   private bannerTitle!: Phaser.GameObjects.Text;
   private bannerSub!: Phaser.GameObjects.Text;
-  private uiT = 0;
+  private press: { x: number; y: number; t: number; timer?: Phaser.Time.TimerEvent; long: boolean; moved: boolean; aiming: boolean } | null = null;
 
   constructor() { super('game'); }
+  private get ui() { return this.scene.get('ui') as UIScene; }
 
   create() {
-    const cam = this.cameras.main; cam.setZoom(2); cam.centerOn(W / 2, H / 2);
+    this.hover = null; this.pending = null; this.press = null;
     this.add.image(0, 0, BG).setOrigin(0).setScale(0.5);
     this.fort = this.add.image(530, 208, ATLAS, 'fort_20').setScale(0.5).setDepth(D.fort);
     this.pool = new ImagePool(this);
@@ -50,48 +55,130 @@ export class GameScene extends Phaser.Scene {
     this.g = this.add.graphics().setDepth(D.bars);
     this.flashRect = this.add.rectangle(0, 0, W, H, 0xff3c6e, 0).setOrigin(0).setDepth(D.flash);
     this.bannerBg = this.add.image(0, H / 2 - 46, ATLAS, 'banner_bg').setOrigin(0).setScale(0.5).setDepth(D.banner).setVisible(false);
-    const stroke = { stroke: '#2a1a3d' };
-    this.bannerTitle = this.add.text(W / 2, H / 2, '', { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '30px', fontStyle: '800', strokeThickness: 6, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.banner + 1).setVisible(false);
-    this.bannerSub = this.add.text(W / 2, H / 2 + 28, '', { fontFamily: 'Nunito, sans-serif', fontSize: '15px', fontStyle: '700', color: '#ffffff', strokeThickness: 4, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.banner + 1).setVisible(false);
-    this.pauseRect = this.add.rectangle(0, 0, W, H, 0x140a28, 0.62).setOrigin(0).setDepth(D.pause).setVisible(false);
-    this.pauseText = this.add.text(W / 2, H / 2 + 10, 'ПАУЗА', { fontFamily: 'Rubik, sans-serif', fontSize: '30px', fontStyle: '800', color: '#ffd36a', strokeThickness: 6, ...stroke }).setOrigin(0.5, 1).setResolution(2).setDepth(D.pause + 1).setVisible(false);
+    const stroke = { stroke: '#2a1a3d' }, res = 3;
+    this.bannerTitle = this.add.text(W / 2, H / 2, '', { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '30px', fontStyle: '800', strokeThickness: 6, ...stroke }).setOrigin(0.5, 1).setResolution(res).setDepth(D.banner + 1).setVisible(false);
+    this.bannerSub = this.add.text(W / 2, H / 2 + 28, '', { fontFamily: 'Nunito, sans-serif', fontSize: '15px', fontStyle: '700', color: '#ffffff', strokeThickness: 4, ...stroke }).setOrigin(0.5, 1).setResolution(res).setDepth(D.banner + 1).setVisible(false);
 
     this.sim = new Sim({
-      sfx: n => audio.play(n),
-      ui: force => hud.update(force),
-      message: t => hud.flashMsg(t),
-      end: won => hud.showEnd(won)
+      sfx: n => { audio.play(n); this.hapticFor(n); },
+      ui: () => { /* интерфейс обновляется каждый кадр */ },
+      message: t => this.ui.toast(t),
+      end: won => this.ui.showEnd(won)
     });
 
-    // ввод
+    this.fitCamera();
+    const relayout = () => this.fitCamera();
+    this.game.events.on(LAYOUT_EVENT, relayout);
+    this.events.once('shutdown', () => this.game.events.off(LAYOUT_EVENT, relayout));
+
+    // ---------- ввод: мышь и касания ----------
     this.input.mouse?.disableContextMenu();
-    const cellOf = (p: Phaser.Input.Pointer): Hover => ({ c: Math.floor(p.worldX / CELL), r: Math.floor(p.worldY / CELL), px: p.worldX, py: p.worldY });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => { this.hover = cellOf(p); });
-    this.input.on('gameout', () => { this.hover = null; });
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      const S = this.sim.S;
-      if (p.rightButtonDown()) { S.build = null; S.cast = null; hud.update(true); return; }
-      if (S.over || S.dying > 0) return;
-      const h = cellOf(p); this.hover = h;
-      if (S.cast === 'meteor') { this.sim.castMeteor(h.px, h.py); return; }
-      if (!this.sim.inBounds(h.c, h.r)) return;
-      const t = S.occ[h.r][h.c];
-      if (t) { S.sel = t; S.build = null; audio.play('click'); hud.update(true); return; }
-      if (S.build) this.sim.build(h.c, h.r);
-      else { S.sel = null; hud.update(true); }
-    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
+    this.input.on('gameout', () => { if (!platform.touch) this.hover = null; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onUp(p));
 
-    hud.attach(this);
+    if (this.scene.isActive('ui')) this.scene.stop('ui');
+    this.scene.launch('ui');
     audio.playMusic('music_battle', 0.28);
-    this.events.once('shutdown', () => hud.detach());
   }
+
+  /** Камера карты занимает прямоугольник карты из раскладки. */
+  private fitCamera() {
+    const L = layout(), d = L.dpr, cam = this.cameras.main;
+    cam.setViewport(Math.round(L.map.x * d), Math.round(L.map.y * d), Math.round(L.map.w * d), Math.round(L.map.h * d));
+    cam.setZoom(L.map.s * d);
+    cam.centerOn(W / 2, H / 2);
+  }
+
+  private toWorld(p: Phaser.Input.Pointer) {
+    const L = layout(), cx = p.x / L.dpr, cy = p.y / L.dpr;
+    const inside = cx >= L.map.x && cx <= L.map.x + L.map.w && cy >= L.map.y && cy <= L.map.y + L.map.h;
+    const px = (cx - L.map.x) / L.map.s, py = (cy - L.map.y) / L.map.s;
+    return { inside, h: { c: Math.floor(px / CELL), r: Math.floor(py / CELL), px, py } as Hover };
+  }
+
+  private hapticFor(n: string) {
+    if (n === 'place' || n === 'wave') platform.haptic('medium');
+    else if (n === 'hit') platform.haptic('heavy');
+    else if (n === 'error') platform.haptic('error');
+    else if (n === 'boss') platform.haptic('warning');
+    else if (n === 'meteor') platform.haptic('heavy');
+  }
+
+  private onMove(p: Phaser.Input.Pointer) {
+    const { inside, h } = this.toWorld(p);
+    if (this.press && Math.hypot(p.x - this.press.x, p.y - this.press.y) > DRAG_PX * layout().dpr) { this.press.moved = true; this.press.timer?.remove(); }
+    if (this.press?.aiming) { this.hover = h; return; }           // прицел метеора следует за пальцем
+    if (!p.wasTouch) this.hover = inside ? h : null;               // мышь: «призрак» под курсором
+  }
+
+  private onDown(p: Phaser.Input.Pointer) {
+    const S = this.sim.S;
+    const { inside, h } = this.toWorld(p);
+    if (!inside) return;
+    this.ui.hideTip();
+    if (p.rightButtonDown()) { S.build = null; S.cast = null; S.sel = null; this.pending = null; return; }
+    if (S.over || S.dying > 0 || S.paused) return;
+    this.press = { x: p.x, y: p.y, t: this.time.now, long: false, moved: false, aiming: S.cast === 'meteor' };
+    if (S.cast === 'meteor') { this.hover = h; return; }
+    // долгое нажатие: информация о враге
+    this.press.timer = this.time.delayedCall(LONG_MS, () => {
+      if (!this.press || this.press.moved) return;
+      const e = this.enemyAt(h.px, h.py);
+      if (e) { this.press.long = true; platform.haptic('select'); this.ui.showEnemyInfo(e); }
+    });
+  }
+
+  private onUp(p: Phaser.Input.Pointer) {
+    const pr = this.press; this.press = null;
+    if (!pr) return;
+    pr.timer?.remove();
+    const S = this.sim.S, { inside, h } = this.toWorld(p);
+    if (pr.aiming) { if (inside && S.cast === 'meteor') this.sim.castMeteor(h.px, h.py); if (p.wasTouch) this.hover = null; return; }
+    if (pr.long || !inside || S.over || S.dying > 0) return;
+    if (pr.moved && p.wasTouch) return;
+    this.tapCell(h, p.wasTouch);
+  }
+
+  private tapCell(h: Hover, touch: boolean) {
+    const S = this.sim.S;
+    if (!this.sim.inBounds(h.c, h.r)) return;
+    const t = S.occ[h.r][h.c];
+    if (t) { S.sel = S.sel === t ? null : t; S.build = null; this.pending = null; audio.play('click'); platform.haptic('select'); return; }
+    if (S.build) {
+      if (!touch) { this.sim.build(h.c, h.r); return; }
+      // касание: первое — примерка, второе по той же клетке (или ✓) — постройка
+      if (this.pending && this.pending.c === h.c && this.pending.r === h.r) { this.confirmBuild(); return; }
+      if (!this.sim.canBuild(h.c, h.r)) { audio.play('error'); platform.haptic('error'); this.ui.toast('Здесь строить нельзя'); this.pending = null; return; }
+      this.pending = { c: h.c, r: h.r }; platform.haptic('select');
+      return;
+    }
+    if (S.sel) { S.sel = null; return; }
+    S.sel = null; this.pending = null;
+  }
+
+  confirmBuild() {
+    const pd = this.pending; if (!pd) return;
+    const ok = this.sim.build(pd.c, pd.r);
+    if (ok) { this.pending = null; if (!this.sim.S.build) this.hover = null; }
+  }
+
+  private enemyAt(x: number, y: number): Enemy | null {
+    let best: Enemy | null = null, bd = 22 * 22;
+    for (const e of this.sim.S.enemies) { const d = (e.x - x) ** 2 + (e.y - ENEMY_LIFT[e.type] - e.r * 0.5 - y) ** 2; if (d < bd) { bd = d; best = e; } }
+    return best;
+  }
+
+  restartGame() { this.scene.restart(); }
+  toMenu() { this.scene.stop('ui'); this.scene.start('menu'); }
 
   update(_time: number, delta: number) {
     const S = this.sim.S;
     const dt = Math.min(0.05, delta / 1000);
     if (!S.paused && !S.over) for (let i = 0; i < S.speed; i++) this.sim.step(dt);
+    if (this.pending && !S.build) this.pending = null;
     this.draw();
-    this.uiT += dt; if (this.uiT > 0.15) { this.uiT = 0; hud.update(); }
   }
 
   // ---------------------------------------------------------------- отрисовка
@@ -171,11 +258,12 @@ export class GameScene extends Phaser.Scene {
       P.get('fx_star', h.px, h.py, D.cursor).setTint(0xffe08a).setScale(0.5 * 6 / 8);
     }
     // призрак строящейся героини
-    if (S.build && h && !S.over) {
-      const T = TOWERS[S.build], ok = this.sim.canBuild(h.c, h.r) && S.gold >= T.cost;
-      const cx = h.c * CELL + CELL / 2, cy = h.r * CELL + CELL / 2;
+    const gc = this.pending || h;
+    if (S.build && gc && !S.over) {
+      const T = TOWERS[S.build], ok = this.sim.canBuild(gc.c, gc.r) && S.gold >= T.cost;
+      const cx = gc.c * CELL + CELL / 2, cy = gc.r * CELL + CELL / 2;
       this.rangeCircle(g, cx, cy, T.range[0], tm, ok);
-      if (this.sim.inBounds(h.c, h.r) && !blocked[h.r][h.c]) this.drawTower({ type: S.build, level: 0, angle: -0.6, recoil: 0 }, cx, cy, tm, 0.62, D.cursor);
+      if (this.sim.inBounds(gc.c, gc.r) && !blocked[gc.r][gc.c]) this.drawTower({ type: S.build, level: 0, angle: -0.6, recoil: 0 }, cx, cy, tm, 0.62, D.cursor);
     }
 
     // лепестки сакуры
@@ -185,7 +273,7 @@ export class GameScene extends Phaser.Scene {
       P.get('petal', ppx, ppy, D.petals).setRotation(tm * 2 + i);
     }
 
-    // вспышка урона, баннер волны, пауза
+    // вспышка урона, баннер волны
     this.flashRect.setFillStyle(0xff3c6e, S.flash > 0 ? S.flash * 0.7 : 0);
     const b = S.banner;
     this.bannerBg.setVisible(!!b); this.bannerTitle.setVisible(!!b); this.bannerSub.setVisible(!!b && !!b.sub);
@@ -197,8 +285,6 @@ export class GameScene extends Phaser.Scene {
       this.bannerTitle.setColor(b.color).setY(H / 2 + (b.sub ? 2 : 11) + 8);
       if (this.bannerSub.text !== b.sub) this.bannerSub.setText(b.sub);
     }
-    const paused = S.paused && !S.over;
-    this.pauseRect.setVisible(paused); this.pauseText.setVisible(paused);
 
     P.end(); this.texts.end();
   }
