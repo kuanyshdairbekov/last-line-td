@@ -79,7 +79,7 @@ export const FLAME_FRAMES = 8;
 export const BANNER_FRAMES = 12;
 
 // ---------- карты ----------
-export type MapId = 'sakura' | 'winter';
+export type MapId = 'sakura' | 'winter' | 'desert';
 export interface MapDef {
   id: MapId; name: string; sub: string;
   path: [number, number][]; obst: [string, number, number][];
@@ -88,12 +88,14 @@ export interface MapDef {
   /** героини, доступные на карте (в порядке кнопок, клавиши 1…) */
   towers: TowerType[];
   winter: boolean;
+  /** ключ картинки фона (public/assets/sprites/<bg>.png) */
+  bg: string;
 }
 export const MAPS: Record<MapId, MapDef> = {
   sakura: {
     id: 'sakura', name: 'Сад сакуры', sub: 'Весенний сад у замка',
     path: [[-1, 1], [3, 1], [3, 4], [7, 4], [7, 1], [11, 1], [11, 6], [4, 6], [4, 8], [13, 8]],
-    obst: OBST_SAKURA, flyY: 60, towers: ['arrow', 'cannon', 'frost', 'sniper'], winter: false
+    obst: OBST_SAKURA, flyY: 60, towers: ['arrow', 'cannon', 'frost', 'sniper'], winter: false, bg: 'background'
   },
   winter: {
     id: 'winter', name: 'Новогодняя ночь', sub: 'Заснеженный лес, снеговики и Фея гирлянды',
@@ -101,7 +103,19 @@ export const MAPS: Record<MapId, MapDef> = {
     // f — ель в снегу, x — наряженная ёлка, s — снеговик, g — подарки, i — ледяной камень
     obst: [['f', 0, 3], ['g', 1, 4], ['f', 0, 7], ['s', 1, 6], ['i', 0, 4], ['f', 1, 3], ['g', 0, 6], ['f', 1, 7],
       ['x', 4, 4], ['f', 0, 0], ['i', 4, 7], ['f', 8, 0], ['g', 10, 6], ['f', 14, 1], ['s', 11, 1], ['f', 15, 4], ['i', 7, 4], ['f', 3, 9], ['x', 10, 9], ['g', 14, 3]],
-    flyY: 220, towers: ['arrow', 'cannon', 'frost', 'sniper', 'garland'], winter: true
+    flyY: 220, towers: ['arrow', 'cannon', 'frost', 'sniper', 'garland'], winter: true, bg: 'background_winter'
+  },
+  desert: {
+    id: 'desert', name: 'Пустынный квартал', sub: 'Песчаный городок: тоннель, двойные двери, длинный коридор и точки A и B',
+    // старт слева → тоннель (колонка 3) → точка B → центр через двери → длинный коридор и двери → точка A у замка
+    path: [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 1], [12, 1], [12, 5], [9, 5], [9, 8], [13, 8]],
+    // h — дом из песчаника, c — деревянные ящики, b — бочки, p — пальма, H/V — стена поперёк/вдоль (у дверей)
+    obst: [['H', 0, 1], ['c', 1, 1], ['b', 2, 1], ['p', 0, 3], ['c', 1, 3], ['H', 2, 3], ['h', 0, 0], ['b', 0, 4],
+      ['V', 10, 0], ['V', 10, 2], ['H', 6, 3], ['H', 8, 3],
+      ['c', 4, 4], ['c', 6, 6], ['c', 11, 6], ['b', 13, 6],
+      ['h', 4, 0], ['h', 8, 0], ['h', 14, 0], ['p', 5, 1], ['p', 13, 2], ['p', 15, 4], ['b', 10, 4],
+      ['p', 0, 8], ['h', 1, 9], ['b', 5, 9], ['H', 8, 9], ['c', 11, 9]],
+    flyY: 100, towers: ['arrow', 'cannon', 'frost', 'sniper'], winter: false, bg: 'background_desert'
   }
 };
-export const MAP_IDS: MapId[] = ['sakura', 'winter'];
+export const MAP_IDS: MapId[] = ['sakura', 'winter', 'desert'];

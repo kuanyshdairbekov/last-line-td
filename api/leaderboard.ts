@@ -1,4 +1,4 @@
-// GET /api/leaderboard?map=sakura|winter&period=week|all&id=<игрок> — топ-10 и место игрока.
+// GET /api/leaderboard?map=sakura|winter|desert&period=week|all&id=<игрок> — топ-10 и место игрока.
 import { redis, json, storageReady, KEYS, isId, boardOf } from './_lib.js';
 
 export async function GET(req: Request): Promise<Response> {

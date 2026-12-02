@@ -1,4 +1,4 @@
-// POST /api/score — отправка результата партии (map: sakura | winter, у каждой карты свой рейтинг). Хранится лучший результат игрока: за всё время и за неделю.
+// POST /api/score — отправка результата партии (map: sakura | winter | desert, у каждой карты свой рейтинг). Хранится лучший результат игрока: за всё время и за неделю.
 import { redis, json, storageReady, KEYS, isId, cleanName, clientIp, boardOf } from './_lib.js';
 import { maxScore } from '../src/game/score.js';
 import { MAXW } from '../src/game/data.js';

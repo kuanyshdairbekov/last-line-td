@@ -82,7 +82,7 @@ export function openMapPick(scene: Scene, onPick: (id: MapId) => void, onClose?:
   const m = new Modal(scene, { title: 'Выберите карту', onClose: onClose || (() => { /* закрыть */ }), width: 420 });
   for (const id of MAP_IDS) {
     const M = MAPS[id], best = bestWave(id);
-    m.buttons([{ label: M.name + (id === 'winter' ? '  ★ новая' : ''), icon: id === 'winter' ? 'freeze' : 'play', primary: id === 'winter', onTap: () => { m.close(); onPick(id); } }]);
+    m.buttons([{ label: M.name + (id === 'desert' ? '  ★ новая' : ''), icon: id === 'winter' ? 'freeze' : 'play', primary: id === 'desert', onTap: () => { m.close(); onPick(id); } }]);
     m.paragraph(M.sub + (best ? ` · рекорд: волна ${best} из ${MAXW}` : ''), { color: C.muted, size: 12 });
   }
   return m.open();
@@ -128,7 +128,7 @@ export function openLeaderboard(scene: Scene, onClose?: () => void) {
       text(scene, x + w - 92 * u, y + rowH / 2, note, 11 * u, { bold: false, color: C.muted }).setOrigin(1, 0.5),
       text(scene, x + w - 8, y + rowH / 2, score.toLocaleString('ru-RU'), 13 * u, { display: true, color: C.gold }).setOrigin(1, 0.5)]);
   };
-  m.choice<MapId>('Карта', 'play', MAP_IDS.map(id => ({ value: id, label: id === 'winter' ? 'Зима' : 'Сакура' })), 'sakura', v => { map = v; render(); });
+  m.choice<MapId>('Карта', 'play', MAP_IDS.map(id => ({ value: id, label: id === 'winter' ? 'Зима' : id === 'desert' ? 'Пустыня' : 'Сакура' })), 'sakura', v => { map = v; render(); });
   m.choice<'week' | 'all'>('Период', 'flag', [{ value: 'week', label: 'Неделя' }, { value: 'all', label: 'Всё время' }], 'week', v => { period = v; render(); });
   m.custom((rowsN + 2) * rowH, (c, x, y, w) => { box = { c, x, y, w }; render(); });
   let nameBtn: Button | null = null;

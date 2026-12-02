@@ -38,4 +38,8 @@ const wl = await (await GET(new Request('https://x/api/leaderboard?map=winter&pe
 check('зимний рейтинг отдельно', wl.top.length === 1 && wl.top[0].name === 'Зима', wl);
 const sl = await (await GET(new Request('https://x/api/leaderboard?period=all'))).json() as { top: unknown[] };
 check('рейтинг сакуры не смешан с зимним', sl.top.length === 2, sl);
+// и у пустынной — тоже
+[s, r] = await post({ ...a, id: 'dddddddd-4444', name: 'Пустыня', map: 'desert', score: 3000 }, '3.3.3.3'); check('пустынный результат принят', s === 200 && r.rankAll === 1, r);
+const dl = await (await GET(new Request('https://x/api/leaderboard?map=desert&period=all'))).json() as { top: { name: string }[] };
+check('пустынный рейтинг отдельно', dl.top.length === 1 && dl.top[0].name === 'Пустыня', dl);
 console.log(ok ? '\nВсе проверки пройдены' : '\nЕсть ошибки'); process.exit(ok ? 0 : 1);
