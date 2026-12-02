@@ -63,10 +63,14 @@ export function weekKey(d = new Date()) {
 
 // у превью и локальной разработки свой префикс — их тестовые данные не попадают в настоящий рейтинг (база общая)
 const NS = () => (process.env.VERCEL_ENV === 'production' ? '' : `${process.env.VERCEL_ENV || 'dev'}:`);
+// у каждой карты свой рейтинг; ключи первой карты (сакура) остались прежними
+export type Board = 'sakura' | 'winter';
+export const boardOf = (v: unknown): Board => (v === 'winter' ? 'winter' : 'sakura');
+const MP = (m: Board) => (m === 'sakura' ? '' : `${m}:`);
 export const KEYS = {
-  get all() { return `${NS()}lb:all`; },
-  week: (w = weekKey()) => `${NS()}lb:w:${w}`,
-  player: (id: string) => `${NS()}p:${id}`,
+  all: (m: Board = 'sakura') => `${NS()}lb:${MP(m)}all`,
+  week: (m: Board = 'sakura', w = weekKey()) => `${NS()}lb:${MP(m)}w:${w}`,
+  player: (id: string, m: Board = 'sakura') => `${NS()}p:${MP(m)}${id}`,
   rate: (ip: string) => `${NS()}rl:${ip}`
 };
 

@@ -32,4 +32,10 @@ check('топ упорядочен', lb.top.length === 2 && lb.top[0].name === '
 check('место игрока', lb.me?.rank === 2, lb.me);
 const wk = await (await GET(new Request('https://x/api/leaderboard?period=week'))).json() as { top: unknown[] };
 check('недельная таблица', wk.top.length === 2, wk);
+// у зимней карты свой рейтинг
+[s, r] = await post({ ...a, id: 'cccccccc-3333', name: 'Зима', map: 'winter', score: 4000 }, '2.2.2.2'); check('зимний результат принят', s === 200 && r.rankAll === 1, r);
+const wl = await (await GET(new Request('https://x/api/leaderboard?map=winter&period=all'))).json() as { top: { name: string }[] };
+check('зимний рейтинг отдельно', wl.top.length === 1 && wl.top[0].name === 'Зима', wl);
+const sl = await (await GET(new Request('https://x/api/leaderboard?period=all'))).json() as { top: unknown[] };
+check('рейтинг сакуры не смешан с зимним', sl.top.length === 2, sl);
 console.log(ok ? '\nВсе проверки пройдены' : '\nЕсть ошибки'); process.exit(ok ? 0 : 1);

@@ -1,3 +1,4 @@
+import { MAP_IDS, MAPS, MAXW, type MapId } from '../game/data';
 // Экраны меню: настройки, об игре, как играть, лидерборд, подтверждение.
 import Phaser from 'phaser';
 import { Modal } from './panels';
@@ -13,7 +14,9 @@ import { sendReport } from '../diag';
 
 type Scene = Phaser.Scene;
 export const BEST_KEY = 'last-line-best';
-export function bestWave() { try { return parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch { return 0; } }
+/** Рекорд хранится отдельно для каждой карты (ключ сакуры прежний). */
+export const bestKey = (map: MapId = 'sakura') => map === 'sakura' ? BEST_KEY : `${BEST_KEY}-${map}`;
+export function bestWave(map: MapId = 'sakura') { try { return parseInt(localStorage.getItem(bestKey(map)) || '0', 10) || 0; } catch { return 0; } }
 
 export function openSettings(scene: Scene, onClose?: () => void) {
   const m = new Modal(scene, { title: 'Настройки', onClose: onClose || (() => { /* закрыть */ }) });
@@ -23,7 +26,7 @@ export function openSettings(scene: Scene, onClose?: () => void) {
   m.choice<Quality>('Графика', 'info', [{ value: 'high', label: 'Высокая' }, { value: 'low', label: 'Экономная' }], settings.quality, v => settings.set({ quality: v }));
   if (platform.fullscreenAvailable) m.toggle('Полный экран', 'fs', platform.isFullscreen, () => platform.toggleFullscreen());
   m.buttons([{ label: 'Сообщить об ошибке', icon: 'flag', onTap: () => openReport(scene, { from: 'settings' }) }]);
-  m.buttons([{ label: 'Сбросить рекорд', icon: 'restart', onTap: () => confirm(scene, 'Сбросить рекорд?', `Лучший результат (волна ${bestWave()}) будет удалён.`, 'Сбросить', () => { try { localStorage.removeItem(BEST_KEY); } catch { /* ignore */ } }) }]);
+  m.buttons([{ label: 'Сбросить рекорд', icon: 'restart', onTap: () => confirm(scene, 'Сбросить рекорд?', `Лучший результат (волна ${bestWave()}) будет удалён.`, 'Сбросить', () => { try { MAP_IDS.forEach(id => localStorage.removeItem(bestKey(id))); } catch { /* ignore */ } }) }]);
   return m.open();
 }
 
@@ -56,6 +59,7 @@ export function openHowTo(scene: Scene, onClose?: () => void) {
   ];
   m.paragraph(lines.join('\n'), { align: 'left', size: 13 });
   m.paragraph('Очки: враги, отбитые волны, досрочный вызов и уцелевший замок — подробно в «Лидерборд → ?».', { color: C.gold, size: 12 });
+  m.paragraph('Новогодняя ночь: снеговик, погибая, рассыпается на два снежка; Фея гирлянды (клавиша 5) бьёт искрой, перескакивающей между врагами.', { color: C.muted, size: 12 });
   m.paragraph('Броня гасит слабые удары: против самураев, големов и демонов нужны Ведьма огня и Кицунэ. Шаманок выбивайте режимом цели «Слабый».', { color: C.muted, size: 12 });
   return m.open();
 }
@@ -73,6 +77,17 @@ export function openScoring(scene: Scene, onClose?: () => void) {
   return m.open();
 }
 
+/** Выбор карты перед новой партией. */
+export function openMapPick(scene: Scene, onPick: (id: MapId) => void, onClose?: () => void) {
+  const m = new Modal(scene, { title: 'Выберите карту', onClose: onClose || (() => { /* закрыть */ }), width: 420 });
+  for (const id of MAP_IDS) {
+    const M = MAPS[id], best = bestWave(id);
+    m.buttons([{ label: M.name + (id === 'winter' ? '  ★ новая' : ''), icon: id === 'winter' ? 'freeze' : 'play', primary: id === 'winter', onTap: () => { m.close(); onPick(id); } }]);
+    m.paragraph(M.sub + (best ? ` · рекорд: волна ${best} из ${MAXW}` : ''), { color: C.muted, size: 12 });
+  }
+  return m.open();
+}
+
 /** Мировой рейтинг: вкладки «Неделя» / «Всё время», топ и место игрока. */
 export function openLeaderboard(scene: Scene, onClose?: () => void) {
   const L = layout(), u = L.u, rowH = Math.round(24 * u);
@@ -81,7 +96,7 @@ export function openLeaderboard(scene: Scene, onClose?: () => void) {
   const m = new Modal(scene, { title: 'Лидерборд', onClose: onClose || (() => { /* закрыть */ }), width: 400 * u, depth: 150 });
   let box: { c: Phaser.GameObjects.Container; x: number; y: number; w: number } | null = null;
   let list: Phaser.GameObjects.Container | null = null;
-  let period: 'week' | 'all' = 'week';
+  let period: 'week' | 'all' = 'week', map: MapId = 'sakura';
   const render = () => {
     if (!box || !box.c.scene) return;
     list?.destroy();
@@ -89,9 +104,9 @@ export function openLeaderboard(scene: Scene, onClose?: () => void) {
     list = scene.add.container(0, 0); c.add(list);
     const msg = (t: string, col = C.muted) => list!.add(text(scene, x + w / 2, y + rowH * 2, t, 13 * u, { bold: false, color: col, align: 'center', wordWrap: { width: w - 20 } }).setOrigin(0.5, 0));
     msg('Загрузка…');
-    const want = period;
-    fetchBoard(want).then(b => {
-      if (!list || !list.scene || want !== period) return;
+    const want = period, wantMap = map;
+    fetchBoard(want, wantMap).then(b => {
+      if (!list || !list.scene || want !== period || wantMap !== map) return;
       list.removeAll(true);
       if (!b.top.length) { msg(want === 'week' ? 'На этой неделе ещё никто не играл.\nСтаньте первым!' : 'Рейтинг пока пуст. Сыграйте первую партию!', C.fg); return; }
       const rows = b.top.slice(0, rowsN);
@@ -113,6 +128,7 @@ export function openLeaderboard(scene: Scene, onClose?: () => void) {
       text(scene, x + w - 92 * u, y + rowH / 2, note, 11 * u, { bold: false, color: C.muted }).setOrigin(1, 0.5),
       text(scene, x + w - 8, y + rowH / 2, score.toLocaleString('ru-RU'), 13 * u, { display: true, color: C.gold }).setOrigin(1, 0.5)]);
   };
+  m.choice<MapId>('Карта', 'play', MAP_IDS.map(id => ({ value: id, label: id === 'winter' ? 'Зима' : 'Сакура' })), 'sakura', v => { map = v; render(); });
   m.choice<'week' | 'all'>('Период', 'flag', [{ value: 'week', label: 'Неделя' }, { value: 'all', label: 'Всё время' }], 'week', v => { period = v; render(); });
   m.custom((rowsN + 2) * rowH, (c, x, y, w) => { box = { c, x, y, w }; render(); });
   let nameBtn: Button | null = null;

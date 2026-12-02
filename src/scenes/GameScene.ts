@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { ATLAS, BG, hex } from '../assets';
+import { ATLAS, BG, BG_WINTER, hex } from '../assets';
 import {
   W, H, CELL, MAXHP, FORT, FLAMES, TOWERS, ENEMY_LIFT, ENEMY_TOP,
-  TOWER_FRAMES, ENEMY_FRAMES, RUNE_FRAMES, FLAME_FRAMES, BANNER_FRAMES, type TowerType
+  TOWER_FRAMES, ENEMY_FRAMES, RUNE_FRAMES, FLAME_FRAMES, BANNER_FRAMES, FLY, type TowerType, type MapId, type EnemyType
 } from '../game/data';
-import { blocked } from '../game/path';
+import { blocked, setMap, MAP } from '../game/path';
 import { Sim, stat, type Tower, type Enemy } from '../game/sim';
 import { ImagePool, TextPool } from '../render/pool';
 import { audio } from '../audio';
@@ -51,8 +51,13 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.hover = null; this.pending = null; this.press = null; this.bossMusic = false;
-    this.add.image(0, 0, BG).setOrigin(0).setScale(0.5);
+    this.add.image(0, 0, MAP.winter ? BG_WINTER : BG).setOrigin(0).setScale(0.5);
     this.fort = this.add.image(530, 208, ATLAS, 'fort_20').setScale(0.5).setDepth(D.fort);
+    // новогодняя карта: снег и гирлянды на замке, праздничные аксессуары у героинь и врагов
+    if (MAP.winter) this.add.image(530, 208, ATLAS, 'fort_snow').setOrigin(0).setScale(0.5).setDepth(D.fort + 0.5);
+    const atlas = this.textures.get(ATLAS);
+    this.xmasEnemy = new Set<EnemyType>();
+    if (MAP.winter) for (const k of Object.keys(ENEMY_LIFT) as EnemyType[]) if (atlas.has(`e_xmas_${k}_0`)) this.xmasEnemy.add(k);
     this.pool = new ImagePool(this);
     this.texts = new TextPool(this, { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '13px', fontStyle: '800', color: '#ffd36a', stroke: '#2a1a3d', strokeThickness: 3.4 });
     this.under = this.add.graphics().setDepth(D.under);
@@ -181,12 +186,17 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  restartGame() { clearSave(); this.scene.restart(); }
+  restartGame() { clearSave(); this.scene.restart({ map: MAP.id }); }
   toMenu() { this.scene.stop('ui'); this.scene.start('menu'); }
 
   private resumeData: SaveData | null = null;
   private saveKey = '';
-  init(data: { resume?: boolean }) { this.resumeData = data?.resume ? readSave() : null; }
+  private xmasEnemy = new Set<EnemyType>();
+  init(data: { resume?: boolean; map?: MapId }) {
+    this.resumeData = data?.resume ? readSave() : null;
+    // карта выбирается до создания симуляции: от неё зависят путь, препятствия и состав волн
+    setMap(this.resumeData?.map || data?.map || 'sakura');
+  }
 
   /** Между волнами состояние сохраняется при каждом изменении (постройка, улучшение, продажа). */
   private autosave() {
@@ -247,6 +257,7 @@ export class GameScene extends Phaser.Scene {
 
     // снаряды
     for (const p of S.proj) {
+      if (p.type === 'garland') { P.get('p_bauble', p.x, p.y, D.proj).setRotation(tm * 6).setScale(0.5); continue; }
       const fr = p.type === 'arrow' ? 'p_arrow' : p.type === 'cannon' ? 'p_fire' : 'p_snipe';
       P.get(fr, p.x, p.y, D.proj).setRotation(p.ang);
       if (p.type === 'cannon') P.get('fx_star', p.x + Math.cos(tm * 20) * 6, p.y + Math.sin(tm * 20) * 6, D.proj + 1).setTint(0xffd36a).setScale(0.5 * 1.8 / 8);
@@ -297,8 +308,14 @@ export class GameScene extends Phaser.Scene {
       if (this.sim.inBounds(gc.c, gc.r) && !blocked[gc.r][gc.c]) this.drawTower({ type: S.build, level: 0, angle: -0.6, recoil: 0 }, cx, cy, tm, 0.62, D.cursor);
     }
 
+    // снегопад на зимней карте
+    if (!low && MAP.winter) for (let i = 0; i < 40; i++) {
+      const sx = ((i * 83 + tm * (6 + (i % 4) * 3)) % (W + 40)) - 20 + Math.sin(tm * 0.9 + i) * 10;
+      const sy = ((i * 41.3 + tm * (18 + (i % 5) * 5)) % (H + 20)) - 10;
+      P.get('snowflake', sx, sy, D.petals).setRotation(tm + i).setScale(0.5 * (0.7 + (i % 3) * 0.25));
+    }
     // лепестки сакуры (в экономном режиме — без них)
-    if (!low) for (let i = 0; i < 26; i++) {
+    else if (!low) for (let i = 0; i < 26; i++) {
       const ppx = ((i * 97 + tm * (14 + (i % 5) * 4)) % (W + 40)) - 20;
       const ppy = ((i * 53.7 + tm * (10 + (i % 4) * 3)) % H) + Math.sin(tm * 1.3 + i) * 12;
       P.get('petal', ppx, ppy, D.petals).setRotation(tm * 2 + i);
@@ -340,12 +357,13 @@ export class GameScene extends Phaser.Scene {
 
   private drawPortal(tm: number) {
     const P = this.pool;
-    P.get('portal_glow', 6, 60, D.portal);
-    P.get(`rune_portal_a_${runeFrame(tm * 0.9)}`, 6, 60, D.portal).setTint(0xe6c6ff);
-    P.get(`rune_portal_b_${runeFrame(-tm * 1.4)}`, 6, 60, D.portal).setAlpha(0.8);
+    const py = FLY.y0, tint = MAP.winter ? 0xc6ecff : 0xe6c6ff;
+    P.get('portal_glow', 6, py, D.portal).setTint(MAP.winter ? 0x9fdcff : 0xffffff);
+    P.get(`rune_portal_a_${runeFrame(tm * 0.9)}`, 6, py, D.portal).setTint(tint);
+    P.get(`rune_portal_b_${runeFrame(-tm * 1.4)}`, 6, py, D.portal).setAlpha(0.8);
     for (let i = 0; i < 4; i++) {
       const a = tm * 1.5 + i * 1.57;
-      P.get('fx_star', 8 + Math.cos(a) * 8, 60 + Math.sin(a) * 22, D.portal).setTint(0xf3dcff).setScale(0.5 * Math.max(0.2, 2 + Math.sin(tm * 5 + i)) / 8);
+      P.get('fx_star', 8 + Math.cos(a) * 8, py + Math.sin(a) * 22, D.portal).setTint(MAP.winter ? 0xe8f8ff : 0xf3dcff).setScale(0.5 * Math.max(0.2, 2 + Math.sin(tm * 5 + i)) / 8);
     }
   }
 
@@ -381,6 +399,7 @@ export class GameScene extends Phaser.Scene {
     P.get('t_glow', x, y, depth + 0.01).setTint(col).setAlpha(alpha * (0.25 + rc * 0.5));
     P.get(`t_rune_${runeFrame(tm * 0.7)}`, x, y, depth + 0.02).setTint(col).setAlpha(alpha * (0.7 + rc * 0.3));
     P.get(`t_body_${type}_${l}_${cyc(tm, TOWER_FRAMES)}`, x, y, depth + 0.03).setFlipX(flip).setAlpha(alpha);
+    if (MAP.winter) P.get(`t_xmas_${type}`, x, y, depth + 0.035).setFlipX(flip).setAlpha(alpha);
     if (type === 'frost') {
       const cx = x + (flip ? -13 : 13), cy = y + CRYSTAL_Y(tm), Pk = 1 + rc * 0.45;
       P.get('t_crystal_glow', cx, cy, depth + 0.04).setAlpha(alpha * (0.6 + rc * 0.3)).setScale(0.5 * Pk);
@@ -400,7 +419,9 @@ export class GameScene extends Phaser.Scene {
     const depth = (e.fly ? D.fly : D.units) + e.y;
     if (ty === 'healer') P.get('e_aura', e.x, e.y, D.under).setAlpha(0.16 + 0.08 * Math.sin(tm * 4));
     const ph = e.fly ? tm * 5 + e.ph : e.dist * 0.2 + e.ph;
-    P.get(`e_${ty}_${cyc(ph, ENEMY_FRAMES)}`, e.x, e.y, depth).setFlipX(e.fc < 0);
+    const fr = cyc(ph, ENEMY_FRAMES);
+    P.get(`e_${ty}_${fr}`, e.x, e.y, depth).setFlipX(e.fc < 0);
+    if (this.xmasEnemy.has(ty)) P.get(`e_xmas_${ty}_${fr}`, e.x, e.y, depth + 0.005).setFlipX(e.fc < 0);
     if (e.hit > 0) P.get('fx_dot', e.x, e.y - lift - 3 * k, depth + 0.01).setAlpha(0.55).setScale(0.5 * 9 * k / 16);
     if (e.slowT > 0) P.get(`e_slow_${ty}`, e.x, e.y - lift - 3 * k, depth + 0.02).setRotation(tm * 2);
     if (e.hp < e.max) {

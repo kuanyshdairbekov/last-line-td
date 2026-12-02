@@ -1,3 +1,4 @@
+import type { MapId } from '../game/data';
 // Клиент лидерборда: идентификатор игрока, имя, отправка результата, загрузка таблиц.
 import { platform } from '../platform';
 
@@ -6,7 +7,7 @@ const ID_KEY = 'last-line-player', NAME_KEY = 'last-line-name', PENDING_KEY = 'l
 export interface Entry { rank: number; score: number; name: string; wave: number; won: boolean; me: boolean; }
 export interface Board { period: 'week' | 'all'; total: number; top: Entry[]; me: { rank: number; score: number } | null; }
 export interface Submitted { rankAll: number; rankWeek: number; bestAll: number; bestWeek: number; }
-export interface RunResult { score: number; wave: number; kills: number; won: boolean; duration: number; }
+export interface RunResult { score: number; wave: number; kills: number; won: boolean; duration: number; map?: MapId; }
 
 function store(k: string, v?: string) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* приватный режим */ } return null; }
 
@@ -58,8 +59,8 @@ export async function flushPending() {
   if (p && hasName()) { try { await submitScore(p); } catch { /* позже */ } }
 }
 
-export function fetchBoard(period: 'week' | 'all'): Promise<Board> {
-  return call<Board>(`api/leaderboard?period=${period}&id=${encodeURIComponent(playerId())}`);
+export function fetchBoard(period: 'week' | 'all', map: MapId = 'sakura'): Promise<Board> {
+  return call<Board>(`api/leaderboard?map=${map}&period=${period}&id=${encodeURIComponent(playerId())}`);
 }
 
 export function errorText(e: unknown): string {

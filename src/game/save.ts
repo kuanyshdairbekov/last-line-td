@@ -1,11 +1,12 @@
 // Автосохранение партии между волнами: после перезагрузки можно продолжить с той же волны.
-import { CELL, TOWERS, type TowerType, type TargetMode, type AbilityType } from './data';
+import { CELL, TOWERS, type TowerType, type TargetMode, type AbilityType, type MapId } from './data';
+import { MAP } from './path';
 import { WAVE_GAP, type Sim } from './sim';
 
 const KEY = 'last-line-save';
 
 export interface SaveData {
-  v: 1; at: number;
+  v: 1; at: number; map?: MapId;
   gold: number; lives: number; wave: number; score: number; kills: number; time: number;
   cd: Record<AbilityType, number>;
   towers: { type: TowerType; level: number; c: number; r: number; mode: TargetMode; spent: number }[];
@@ -14,7 +15,7 @@ export interface SaveData {
 export function snapshot(sim: Sim): SaveData {
   const S = sim.S;
   return {
-    v: 1, at: Date.now(), gold: S.gold, lives: S.lives, wave: S.wave, score: S.score, kills: S.kills, time: Math.round(S.time),
+    v: 1, at: Date.now(), map: MAP.id, gold: S.gold, lives: S.lives, wave: S.wave, score: S.score, kills: S.kills, time: Math.round(S.time),
     cd: { ...S.cd },
     towers: S.towers.map(t => ({ type: t.type, level: t.level, c: t.c, r: t.r, mode: t.mode, spent: t.spent }))
   };

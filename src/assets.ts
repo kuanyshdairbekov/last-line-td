@@ -1,6 +1,9 @@
 // Пути и ключи ассетов. Сами файлы создаются командой `npm run bake`.
 export const ATLAS = 'atlas';
 export const BG = 'background';
+export const BG_WINTER = 'background_winter';
+/** Героини и враги без ИИ-портрета — иконка из векторного рендера (public/assets/icons). */
+const VECTOR_ICON = new Set(['garland', 'snowman', 'snowball']);
 
 export const SFX_KEYS = [
   'cannon', 'boom', 'frost', 'snipe', 'kill', 'hit', 'up', 'sell', 'wave', 'boss', 'clear', 'heal',
@@ -10,8 +13,8 @@ export const SFX_KEYS = [
 export const MUSIC_KEYS = ['music_menu', 'music_battle', 'music_boss'];
 
 export const icon = {
-  tower: (k: string) => `assets/art/heroine_${k}.webp`,
-  enemy: (k: string) => `assets/art/enemy_${k}.webp`
+  tower: (k: string) => VECTOR_ICON.has(k) ? `assets/icons/tower_${k}.png` : `assets/art/heroine_${k}.webp`,
+  enemy: (k: string) => VECTOR_ICON.has(k) ? `assets/icons/enemy_${k}.png` : `assets/art/enemy_${k}.webp`
 };
 
 /** Перевод '#rrggbb' в число для setTint. */

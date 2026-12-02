@@ -2,10 +2,10 @@
 // Оптимизации: квадраты расстояний вместо hypot, удаление на месте вместо filter(), позиция на пути без аллокаций.
 import {
   CELL, COLS, ROWS, MAXW, MAXHP, MAXL, FORT, FLY, FLAMES, W, H,
-  TOWERS, ENEMY, EORDER, ABIL, MODES, DEATH_COLOR,
-  type TowerType, type EnemyType, type AbilityType, type TargetMode
+  TOWERS, ENEMY, EORDER, ABIL, MODES, DEATH_COLOR, SNOW_SPLIT,
+  type TowerType, type EnemyType, type AbilityType, type TargetMode, type MapId
 } from './data.js';
-import { TOTAL, blocked, posAt } from './path.js';
+import { TOTAL, blocked, posAt, MAP } from './path.js';
 
 export interface Tower {
   id: number; type: TowerType; level: number; c: number; r: number; x: number; y: number;
@@ -21,6 +21,8 @@ export interface Enemy {
 export interface Projectile {
   x: number; y: number; target: Enemy | null; tx: number; ty: number; ang: number;
   dmg: number; splash: number; sp: number; type: TowerType; done?: boolean;
+  /** гирлянда: сколько ещё прыжков и кого искра уже задела */
+  hops?: number; hitIds?: number[];
 }
 /** Эффекты: p — искра, s — дым, r — кольцо, b — взрыв, f — вспышка выстрела, t — всплывающий текст */
 export type Fx =
@@ -57,7 +59,7 @@ export function stat(t: { type: TowerType; level: number }): TowerStat {
   return { range: T.range[l], dmg: T.dmg[l], rate: T.rate[l], splash: T.splash ? T.splash[l] : 0, slow: T.slow ? T.slow[l] : 1 };
 }
 export function hpMul(n: number) { const b = 1 + 0.22 * (n - 1) + 0.017 * (n - 1) * (n - 1); return n > 17 ? b * (1 + 0.09 * (n - 17)) : b; }   // поздние волны (18+) заметно крепче
-export function waveComp(n: number): Record<EnemyType, number> {
+export function waveComp(n: number, map: MapId = MAP.id): Record<EnemyType, number> {
   const late = n > 17 ? 1 + 0.06 * (n - 17) : 1;   // и многочисленнее
   const L = (v: number) => Math.floor(v * late);
   return {
@@ -68,7 +70,10 @@ export function waveComp(n: number): Record<EnemyType, number> {
     knight: n >= 10 ? L(Math.floor((n - 8) * 0.6)) : 0,
     tank: n >= 4 ? L(Math.floor((n - 2) * 0.7)) : 0,
     ram: n >= 14 ? L(Math.ceil((n - 13) / 3)) : 0,
-    boss: n % 5 === 0 ? n / 5 : 0
+    boss: n % 5 === 0 ? n / 5 : 0,
+    // зимняя карта: снеговики с 3-й волны (снежки появляются только из погибших снеговиков)
+    snowman: map === 'winter' && n >= 3 ? L(1 + Math.floor((n - 3) * 0.4)) : 0,
+    snowball: 0
   };
 }
 function newTypes(n: number) {
@@ -180,17 +185,18 @@ export class Sim {
   }
 
   // ---------- симуляция ----------
-  private spawn(type: EnemyType) {
-    const S = this.S, E = ENEMY[type], m = hpMul(S.wave);
-    const p = E.fly ? { x: FLY.x0, y: FLY.y0, a: Math.atan2(FLY.y1 - FLY.y0, FLY.x1 - FLY.x0) } : posAt(0);
+  private spawn(type: EnemyType, from?: Enemy, off = 0) {
+    const S = this.S, E = ENEMY[type], m = hpMul(from ? from.w : S.wave);
+    const d0 = from ? Math.max(0, from.dist + off) : 0;
+    const p = E.fly ? { x: FLY.x0, y: FLY.y0, a: Math.atan2(FLY.y1 - FLY.y0, FLY.x1 - FLY.x0) } : posAt(d0);
     const hp = Math.round(E.hp * m);
     const spm = Math.min(1.4, 1 + 0.012 * (S.wave - 1) + (S.wave > 17 ? 0.01 * (S.wave - 17) : 0));
     S.enemies.push({
       id: this.nextId++, type, hp, max: hp, sp: E.sp * spm, r: E.r, leak: E.leak, fly: !!E.fly, res: E.res || 1,
       armor: E.armor ? Math.round(E.armor + S.wave * E.ag) : 0,
       rew: Math.round(E.rew * (1 + 0.035 * (S.wave - 1))),
-      total: E.fly ? FLY.len : TOTAL, dist: 0, x: p.x, y: p.y, ang: p.a, slowT: 0, slowF: 1, dead: false, hit: 0, healT: 1,
-      ph: Math.random() * 6.283, fc: 1, w: S.wave
+      total: E.fly ? FLY.len : TOTAL, dist: d0, x: p.x, y: p.y, ang: p.a, slowT: 0, slowF: 1, dead: false, hit: 0, healT: 1,
+      ph: Math.random() * 6.283, fc: 1, w: from ? from.w : S.wave
     });
   }
   applySlow(e: Enemy, factor: number, time: number) {
@@ -209,6 +215,11 @@ export class Sim {
       const col = DEATH_COLOR[e.type], n = e.type === 'boss' ? 24 : 8;
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = 30 + Math.random() * 70; S.fx.push({ k: 'p', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5, max: 0.5, color: col }); }
       S.fx.push({ k: 't', x: e.x, y: e.y - 8, txt: '+' + e.rew, life: 0.8, max: 0.8 });
+      // снеговик рассыпается на снежки — они считаются врагами той же волны
+      if (e.type === 'snowman') {
+        for (let i = 0; i < SNOW_SPLIT; i++) this.spawn('snowball', e, (i - (SNOW_SPLIT - 1) / 2) * 10);
+        S.pend[e.w] = (S.pend[e.w] || 0) + SNOW_SPLIT; S.waveTotal += SNOW_SPLIT;
+      }
     }
   }
   private hitFort(e: Enemy) {
@@ -342,10 +353,12 @@ export class Sim {
         t.angle = Math.atan2(best.y - t.y, best.x - t.x);
         if (t.cd <= 0) {
           t.cd = 1 / st.rate; t.recoil = 1;
-          const ml = t.type === 'cannon' ? 22 : t.type === 'sniper' ? 28 : 16;
+          const ml = t.type === 'cannon' ? 22 : t.type === 'sniper' ? 28 : t.type === 'garland' ? 18 : 16;
           const mx = t.x + Math.cos(t.angle) * ml, my = t.y + Math.sin(t.angle) * ml;
-          S.proj.push({ x: mx, y: my, target: best, tx: best.x, ty: best.y, ang: t.angle, dmg: st.dmg, splash: st.splash, sp: t.type === 'sniper' ? 900 : t.type === 'cannon' ? 280 : 500, type: t.type });
-          this.ev.sfx(t.type === 'cannon' ? 'cannon' : t.type === 'sniper' ? 'snipe' : 'arrow');
+          const chain = T.chain ? T.chain[t.level] : 0;
+          S.proj.push({ x: mx, y: my, target: best, tx: best.x, ty: best.y, ang: t.angle, dmg: st.dmg, splash: st.splash, sp: t.type === 'sniper' ? 900 : t.type === 'cannon' ? 280 : t.type === 'garland' ? 380 : 500, type: t.type,
+            ...(chain ? { hops: chain - 1, hitIds: [] } : {}) });
+          this.ev.sfx(t.type === 'cannon' ? 'cannon' : t.type === 'sniper' ? 'snipe' : t.type === 'garland' ? 'frost' : 'arrow');
           if (t.type === 'cannon') {
             S.fx.push({ k: 'f', x: mx, y: my, life: 0.12, max: 0.12, r: 13 });
             for (let j = 0; j < 4; j++) S.fx.push({ k: 's', x: mx, y: my, vx: Math.cos(t.angle) * 25 + (Math.random() - 0.5) * 30, vy: Math.sin(t.angle) * 25 + (Math.random() - 0.5) * 30, r: 3, life: 0.5, max: 0.5 });
@@ -368,7 +381,23 @@ export class Sim {
           this.ev.sfx('boom');
           const r2 = p.splash * p.splash;
           for (let j = 0; j < S.enemies.length; j++) { const e = S.enemies[j]; if (!e.dead && d2(e.x, e.y, p.tx, p.ty) <= r2) this.damage(e, p.dmg); }
-        } else if (p.target && !p.target.dead) this.damage(p.target, p.dmg);
+        } else if (p.target && !p.target.dead) {
+          const hitE = p.target;
+          this.damage(hitE, p.dmg);
+          // искра гирлянды перескакивает на ближайшего ещё не задетого врага
+          if (p.hops && p.hitIds) {
+            p.hitIds.push(hitE.id);
+            let next: Enemy | null = null, nd = 75 * 75;
+            for (let j = 0; j < S.enemies.length; j++) {
+              const o = S.enemies[j]; if (o.dead || p.hitIds.includes(o.id)) continue;
+              const dd = d2(o.x, o.y, hitE.x, hitE.y); if (dd < nd) { nd = dd; next = o; }
+            }
+            if (next) {
+              p.done = false; p.hops--; p.dmg *= 0.8; p.target = next; p.tx = next.x; p.ty = next.y; p.x = hitE.x; p.y = hitE.y;
+              S.fx.push({ k: 'p', x: hitE.x, y: hitE.y, vx: 0, vy: -20, life: 0.35, max: 0.35, color: '#ffe680' });
+            }
+          }
+        }
       } else { p.x += dx / d * mv; p.y += dy / d * mv; }
     }
     compact(S.proj);

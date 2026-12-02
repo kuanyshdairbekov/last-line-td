@@ -1,14 +1,15 @@
 // Интерфейс боя поверх карты: показатели, героини, магия, кнопка волны, кольцевое меню героини,
 // подтверждение постройки (касание), подсказки, пауза и итоги. Всё в CSS-пикселях, раскладка из layout.ts.
 import Phaser from 'phaser';
-import { TOWERS, TKEYS, ABIL, ABKEYS, ENEMY, EORDER, MAXW, MAXHP, MAXL, MODENAME, CELL, type AbilityType, type TowerType } from '../game/data';
+import { TOWERS, ABIL, ABKEYS, ENEMY, EORDER, MAXW, MAXHP, MAXL, MODENAME, CELL, type AbilityType, type TowerType } from '../game/data';
 import { stat, waveComp, type Enemy, type State } from '../game/sim';
 import { layout, cssCamera, worldToScreen, LAYOUT_EVENT, type Rect, clearScene } from '../layout';
 import { platform } from '../platform';
 import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
 import { C } from '../ui/theme';
-import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, openReport, BEST_KEY } from '../ui/screens';
+import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, openReport, bestKey } from '../ui/screens';
+import { MAP } from '../game/path';
 import { Modal } from '../ui/panels';
 import { submitScore, hasName, errorText } from '../net/leaderboard';
 import { diag } from '../diag';
@@ -62,6 +63,8 @@ export class UIScene extends Phaser.Scene {
     this.radial = this.confirm = this.tip = this.toastBox = this.overlay = this.chips = this.rotateHint = undefined;
     cssCamera(this.cameras.main);
     const L = layout(), u = L.u, gap = Math.round(6 * u);
+    const TK = MAP.towers, n = TK.length;   // героини этой карты
+    this.heroes = {} as Record<TowerType, Button>;
     this.hud = this.add.container(0, 0);
     const add = <T extends Phaser.GameObjects.GameObject>(o: T) => { this.hud.add(o); return o; };
 
@@ -111,8 +114,8 @@ export class UIScene extends Phaser.Scene {
       ABKEYS.forEach((k, i) => magicBtn(k, Lc.x, my + i * (mh + gap), Lc.w, mh));
       // правая колонка: героини и волна
       const wh = Math.min(58 * u, Rc.h * 0.16);
-      const hb = Math.min(84 * u, (Rc.h - wh - 4 * gap - gap) / 4);
-      TKEYS.forEach((k, i) => heroBtn(k, Rc.x, Rc.y + i * (hb + gap), Rc.w, hb));
+      const hb = Math.min(84 * u, (Rc.h - wh - n * gap - gap) / n);
+      TK.forEach((k, i) => heroBtn(k, Rc.x, Rc.y + i * (hb + gap), Rc.w, hb));
       waveBtn(Rc.x, Rc.y + Rc.h - wh, Rc.w, wh);
     } else {
       const T = L.top, Tr = L.tray, s = T.h;
@@ -127,14 +130,14 @@ export class UIScene extends Phaser.Scene {
       if (nCtrl === 3) { this.fsBtn = iconBtn(platform.isFullscreen ? 'fs_exit' : 'fs', bx, T.y, s, fsTap); bx += s + gap; }
       iconBtn('pause', bx, T.y, s, () => this.pause('button'));
       if (L.trayRows === 1) {
-        const unit = (Tr.w - 7 * gap) / (7 + 1.7);
+        const unit = (Tr.w - (n + 3) * gap) / (n + 3 + 1.7);
         let x = Tr.x;
-        TKEYS.forEach(k => { heroBtn(k, x, Tr.y, unit, Tr.h); x += unit + gap; });
+        TK.forEach(k => { heroBtn(k, x, Tr.y, unit, Tr.h); x += unit + gap; });
         ABKEYS.forEach(k => { magicBtn(k, x, Tr.y, unit, Tr.h); x += unit + gap; });
         waveBtn(x, Tr.y, unit * 1.7, Tr.h);
       } else {
-        const rh = (Tr.h - gap) / 2, hw = (Tr.w - 3 * gap) / 4, unit = (Tr.w - 3 * gap) / (3 + 1.7);
-        TKEYS.forEach((k, i) => heroBtn(k, Tr.x + i * (hw + gap), Tr.y, hw, rh));
+        const rh = (Tr.h - gap) / 2, hw = (Tr.w - (n - 1) * gap) / n, unit = (Tr.w - 3 * gap) / (3 + 1.7);
+        TK.forEach((k, i) => heroBtn(k, Tr.x + i * (hw + gap), Tr.y, hw, rh));
         ABKEYS.forEach((k, i) => magicBtn(k, Tr.x + i * (unit + gap), Tr.y + rh + gap, unit, rh));
         waveBtn(Tr.x + 3 * (unit + gap), Tr.y + rh + gap, unit * 1.7, rh);
       }
@@ -160,7 +163,7 @@ export class UIScene extends Phaser.Scene {
     const S = this.S, k = e.key;
     if (k === 'Escape') { if (this.overlayKind === 'pause') this.resume(); else if (!this.overlayKind) { if (S.build || S.sel || S.cast || this.gs.pending) { S.build = null; S.sel = null; S.cast = null; this.gs.pending = null; } else this.pause('key-esc'); } return; }
     if (this.overlayKind) return;
-    if (k >= '1' && k <= '4') { audio.play('click'); this.toggleBuild(TKEYS[+k - 1]); }
+    if (k >= '1' && k <= String(MAP.towers.length)) { audio.play('click'); this.toggleBuild(MAP.towers[+k - 1]); }
     else if (e.code === 'Space') { e.preventDefault(); this.gs.sim.startWave(); }
     else if (e.code === 'KeyP') this.pause('key-p');
     else if (e.code === 'KeyQ') this.gs.sim.useAbility('meteor');
@@ -179,7 +182,7 @@ export class UIScene extends Phaser.Scene {
     this.hp.setValue(`${Math.max(0, S.lives)}`, hpF > 0.5 ? C.fg : hpF > 0.25 ? C.gold : C.danger).setFrac(hpF);
     this.gold.setValue(String(S.gold), C.gold);
     this.waveStat.setValue(`${S.wave}/${MAXW}`);
-    TKEYS.forEach(k => this.heroes[k].setUi({ active: S.build === k, poor: S.gold < TOWERS[k].cost }));
+    MAP.towers.forEach(k => this.heroes[k]?.setUi({ active: S.build === k, poor: S.gold < TOWERS[k].cost }));
     ABKEYS.forEach(k => { const cd = S.cd[k]; this.magic[k].setUi({ cd: cd > 0 ? cd / ABIL[k].cd : 0, cdText: cd > 0 ? String(Math.ceil(cd)) : '', active: S.cast === k }); });
     const early = S.active && !S.queue.length && S.wave < MAXW;
     this.waveBtn.setUi({ disabled: S.over || S.dying > 0 || (S.wave >= MAXW && !S.active) || (S.active && !early) });
@@ -333,7 +336,7 @@ export class UIScene extends Phaser.Scene {
   }
   hideTip() { this.tip?.destroy(); this.tip = undefined; }
   private heroTip(k: TowerType, b: Button) {
-    const T = TOWERS[k], extra = T.splash ? ` · взрыв ${T.splash[0]}` : T.slow ? ` · замедл. ${Math.round((1 - T.slow[0]) * 100)}%` : '';
+    const T = TOWERS[k], extra = T.chain ? ` · цепь до ${T.chain[0]} врагов` : T.splash ? ` · взрыв ${T.splash[0]}` : T.slow ? ` · замедл. ${Math.round((1 - T.slow[0]) * 100)}%` : '';
     this.tipAt(`${T.name} · ${T.cost}`, `${T.desc}\n${T.dmg[0] ? `Урон ${T.dmg[0]}` : 'Без урона'} · дальн. ${T.range[0]} · ${T.rate[0]}/с${extra}`, b);
   }
   private waveTip() {
@@ -423,7 +426,8 @@ export class UIScene extends Phaser.Scene {
   showEnd(won: boolean) {
     const S = this.S;
     let best = 0;
-    try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; if (S.wave > best) { best = S.wave; localStorage.setItem(BEST_KEY, String(best)); } } catch { best = Math.max(best, S.wave); }
+    const BK = bestKey(MAP.id);
+    try { best = parseInt(localStorage.getItem(BK) || '0', 10) || 0; if (S.wave > best) { best = S.wave; localStorage.setItem(BK, String(best)); } } catch { best = Math.max(best, S.wave); }
     const body = (won ? `Вы отбили все ${MAXW} волн.` : `Вы продержались до волны ${S.wave} из ${MAXW}.`) + `\nПобеждено врагов: ${S.kills} · лучшая волна: ${best}`;
     const first = this.overlayKind !== 'end' && !this.endShown;   // при перестройке экрана — без повторной вибрации и отправки
     this.closeOverlay(); this.hideTip();
@@ -440,7 +444,7 @@ export class UIScene extends Phaser.Scene {
       if (this.submitted) return;
       this.submitted = true;
       setStatus('Отправка результата…');
-      submitScore({ score: S.score, wave: S.wave, kills: S.kills, won, duration: Math.round(S.time) })
+      submitScore({ score: S.score, wave: S.wave, kills: S.kills, won, duration: Math.round(S.time), map: MAP.id })
         .then(r => setStatus(`Место: #${r.rankWeek} за неделю · #${r.rankAll} за всё время`))
         .catch(e => { this.submitted = false; setStatus(errorText(e)); });
     };
