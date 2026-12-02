@@ -1,4 +1,4 @@
-// Игровая логика без отрисовки. Перенесена из оригинала; правила и баланс не менялись.
+// Игровая логика без отрисовки.
 // Оптимизации: квадраты расстояний вместо hypot, удаление на месте вместо filter(), позиция на пути без аллокаций.
 import {
   CELL, COLS, ROWS, MAXW, MAXHP, MAXL, FORT, FLY, FLAMES, W, H,
@@ -15,6 +15,8 @@ export interface Enemy {
   id: number; type: EnemyType; hp: number; max: number; sp: number; r: number; leak: number; fly: boolean; res: number;
   armor: number; rew: number; total: number; dist: number; x: number; y: number; ang: number;
   slowT: number; slowF: number; dead: boolean; hit: number; healT: number; ph: number; fc: number;
+  /** номер волны, к которой относится враг */
+  w: number;
 }
 export interface Projectile {
   x: number; y: number; target: Enemy | null; tx: number; ty: number; ang: number;
@@ -40,7 +42,14 @@ export interface State {
   sel: Tower | null; build: TowerType | null; cast: AbilityType | null; time: number; occ: (Tower | null)[][];
   flash: number; shake: number; gate: number; dying: number; dyT: number; kills: number; score: number; banner: Banner | null; waveTotal: number;
   cd: Record<AbilityType, number>;
+  /** сколько врагов каждой волны ещё не побеждено (в очереди и на поле); волна засчитывается, когда её счётчик дошёл до нуля */
+  pend: Record<number, number>;
+  /** отсчёт до автоматического старта следующей волны, сек (0 — не идёт) */
+  next: number; nextMax: number;
 }
+
+/** Пауза перед первой волной и между волнами, после которой волна стартует сама. */
+export const FIRST_WAVE_DELAY = 30, WAVE_GAP = 15;
 
 export interface TowerStat { range: number; dmg: number; rate: number; splash: number; slow: number; }
 export function stat(t: { type: TowerType; level: number }): TowerStat {
@@ -55,7 +64,7 @@ export function waveComp(n: number): Record<EnemyType, number> {
     grunt: L(Math.min(4 + n + Math.floor(n / 4), 30)),
     runner: n >= 3 ? L(Math.floor(n * 0.7) + 1) : 0,
     flyer: n >= 6 ? L(Math.floor((n - 4) * 0.6)) : 0,
-    healer: n >= 8 ? L(1 + Math.floor((n - 8) / 3)) : 0,
+    healer: n >= 5 ? L(1 + Math.floor((n - 5) / 2)) : 0,
     knight: n >= 10 ? L(Math.floor((n - 8) * 0.6)) : 0,
     tank: n >= 4 ? L(Math.floor((n - 2) * 0.7)) : 0,
     ram: n >= 14 ? L(Math.ceil((n - 13) / 3)) : 0,
@@ -90,7 +99,7 @@ export class Sim {
       gold: 150, lives: MAXHP, wave: 0, towers: [], enemies: [], proj: [], fx: [], meteors: [], queue: [], spawnT: 0, interval: 0.8,
       active: false, over: false, won: false, speed: 1, paused: false, sel: null, build: null, time: 0, occ,
       flash: 0, shake: 0, gate: 0, dying: 0, dyT: 0, kills: 0, score: 0, cast: null, banner: null, waveTotal: 0,
-      cd: { meteor: 0, freeze: 0, repair: 0 }
+      cd: { meteor: 0, freeze: 0, repair: 0 }, pend: {}, next: FIRST_WAVE_DELAY, nextMax: FIRST_WAVE_DELAY
     };
   }
 
@@ -107,6 +116,7 @@ export class Sim {
     EORDER.forEach(k => { if (k !== 'boss') for (let i = 0; i < c[k]; i++) q.push(k); });
     for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = q[i]; q[i] = q[j]; q[j] = tmp; }
     for (let i = 0; i < c.boss; i++) q.push('boss');
+    S.pend[S.wave] = q.length; S.next = 0;
     S.queue = q; S.spawnT = 0; S.interval = Math.max(0.22, 0.8 - S.wave * 0.02); S.active = true;
     S.waveTotal = (early ? S.waveTotal : 0) + q.length;
     if (early) { const bonus = 15 + 2 * S.wave; S.gold += bonus; S.score += bonus * 5; S.fx.push({ k: 't', x: 90, y: 360, txt: '+' + bonus + ' за скорость', life: 1.4, max: 1.4 }); }
@@ -180,7 +190,7 @@ export class Sim {
       armor: E.armor ? Math.round(E.armor + S.wave * E.ag) : 0,
       rew: Math.round(E.rew * (1 + 0.035 * (S.wave - 1))),
       total: E.fly ? FLY.len : TOTAL, dist: 0, x: p.x, y: p.y, ang: p.a, slowT: 0, slowF: 1, dead: false, hit: 0, healT: 1,
-      ph: Math.random() * 6.283, fc: 1
+      ph: Math.random() * 6.283, fc: 1, w: S.wave
     });
   }
   applySlow(e: Enemy, factor: number, time: number) {
@@ -195,7 +205,7 @@ export class Sim {
     e.hp -= e.armor ? Math.max(d - e.armor, d * 0.3) : d;
     e.hit = 0.08;
     if (e.hp <= 0) {
-      e.dead = true; S.gold += e.rew; S.kills++; S.score += e.rew * 10; this.ev.sfx('kill');
+      e.dead = true; S.gold += e.rew; S.kills++; S.score += e.rew * 10; this.ev.sfx('kill'); this.gone(e);
       const col = DEATH_COLOR[e.type], n = e.type === 'boss' ? 24 : 8;
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = 30 + Math.random() * 70; S.fx.push({ k: 'p', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5, max: 0.5, color: col }); }
       S.fx.push({ k: 't', x: e.x, y: e.y - 8, txt: '+' + e.rew, life: 0.8, max: 0.8 });
@@ -204,12 +214,24 @@ export class Sim {
   private hitFort(e: Enemy) {
     const S = this.S;
     S.lives -= e.leak;
+    if (S.lives > 0) this.gone(e);
     S.shake = Math.min(1, 0.3 + e.leak * 0.08); S.gate = 0.5; S.flash = 0.2;
     const big = e.leak >= 5, gx = FORT.x0 - 4;
     S.fx.push({ k: 'b', x: gx, y: FORT.gy + (Math.random() - 0.5) * 18, max: big ? 46 : 26, life: 0.45, mx: 0.45 });
     for (let i = 0; i < (big ? 14 : 6); i++) { const a = Math.random() * 6.283; S.fx.push({ k: 'p', x: gx, y: FORT.gy, vx: Math.cos(a) * 70, vy: Math.sin(a) * 70, life: 0.5, max: 0.5, color: '#9aa3af' }); }
     this.ev.sfx('hit');
     if (S.lives <= 0) { S.lives = 0; S.enemies.length = 0; S.proj.length = 0; S.queue = []; S.dying = 2.8; S.dyT = 0; this.ev.sfx('lose'); }
+  }
+  /** Враг побеждён или дошёл до замка. Последний враг волны — волна отбита: бонус золота и очков.
+   *  Считается по каждой волне отдельно, поэтому досрочный вызов не съедает бонус предыдущей волны. */
+  private gone(e: Enemy) {
+    const S = this.S, n = S.pend[e.w];
+    if (n === undefined) return;
+    if (n > 1) { S.pend[e.w] = n - 1; return; }
+    delete S.pend[e.w];
+    S.gold += 12 + e.w; S.score += 100 * e.w;
+    S.fx.push({ k: 't', x: 320, y: 40, txt: 'Волна ' + e.w + ' отбита  +' + (100 * e.w), life: 1.6, max: 1.6 });
+    if (e.w < MAXW) this.ev.sfx('clear');
   }
   private pickTarget(t: Tower, range: number) {
     const S = this.S, r2 = range * range;
@@ -259,6 +281,13 @@ export class Sim {
 
     for (const ak of Object.keys(S.cd) as AbilityType[]) if (S.cd[ak] > 0) S.cd[ak] = Math.max(0, S.cd[ak] - dt);
 
+    // волны стартуют сами: отсчёт идёт перед первой волной и после каждой отбитой
+    if (!S.active && S.next > 0 && S.wave < MAXW && !S.over) {
+      const before = Math.ceil(S.next);
+      S.next -= dt;
+      if (S.next <= 0) this.startWave(); else if (Math.ceil(S.next) !== before) this.ev.ui();
+    }
+
     if (S.queue.length) { S.spawnT -= dt; if (S.spawnT <= 0) { this.spawn(S.queue.shift()!); S.spawnT = S.interval; } }
 
     // лекари
@@ -298,7 +327,8 @@ export class Sim {
         const r2 = st.range * st.range;
         for (let j = 0; j < S.enemies.length; j++) {
           const e = S.enemies[j]; if (e.dead) continue;
-          if (d2(e.x, e.y, t.x, t.y) <= r2) { hit = true; this.applySlow(e, st.slow, 1.6); this.damage(e, st.dmg); }
+          // Снежная дева только замедляет (урона не наносит); по замёрзшим остальные бьют на 25% сильнее
+          if (d2(e.x, e.y, t.x, t.y) <= r2) { hit = true; this.applySlow(e, st.slow, 1.6); }
         }
         if (hit) {
           t.cd = 1 / st.rate; t.recoil = 1; this.ev.sfx('frost');
@@ -366,9 +396,8 @@ export class Sim {
     if (dmg > 0.5 && Math.random() < dt * 5) { const fp = FLAMES[Math.floor(Math.random() * FLAMES.length)]; S.fx.push({ k: 's', x: fp[0], y: fp[1] - 6, vx: 4, vy: -20, r: 3, life: 1.2, max: 1.2 }); }
 
     if (S.active && !S.queue.length && !S.enemies.length) {
-      S.active = false; S.waveTotal = 0;
-      S.gold += 12 + S.wave; S.score += 100 * S.wave;
-      if (S.wave >= MAXW) this.endGame(true); else this.ev.sfx('clear');
+      S.active = false; S.waveTotal = 0;   // бонусы за волны уже начислены в gone()
+      if (S.wave >= MAXW) this.endGame(true); else { S.next = S.nextMax = WAVE_GAP; }
       this.ev.ui(true);
     }
   }

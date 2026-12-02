@@ -184,7 +184,9 @@ export class UIScene extends Phaser.Scene {
     const early = S.active && !S.queue.length && S.wave < MAXW;
     this.waveBtn.setUi({ disabled: S.over || S.dying > 0 || (S.wave >= MAXW && !S.active) || (S.active && !early) });
     const short = this.waveBtn.o.w < 120 * L.u;
-    this.waveBtn.setLabel(early ? (short ? `+${15 + 2 * (S.wave + 1)} ▶` : `Досрочно +${15 + 2 * (S.wave + 1)}`) : S.active ? 'Идёт…' : short ? `Волна ${S.wave + 1}` : `Волна ${S.wave + 1}  ▶`);
+    const left = !S.active && S.next > 0 ? Math.ceil(S.next) : 0;   // волна стартует сама через left секунд
+    this.waveBtn.setLabel(early ? (short ? `+${15 + 2 * (S.wave + 1)} ▶` : `Досрочно +${15 + 2 * (S.wave + 1)}`) : S.active ? 'Идёт…'
+      : left ? (short ? `${S.wave + 1} ▶ ${left}` : `Волна ${S.wave + 1} ▶ ${left}с`) : short ? `Волна ${S.wave + 1}` : `Волна ${S.wave + 1}  ▶`);
     this.speedBtn.setLabel(`×${S.speed}`).setUi({ active: S.speed > 1 });
     if (this.fsBtn) this.fsBtn.icon?.setFrame(platform.isFullscreen ? 'ui_fs_exit' : 'ui_fs');
 
@@ -277,7 +279,7 @@ export class UIScene extends Phaser.Scene {
     if (!T.slow) rbtn(30, 'target', MODENAME[t.mode], () => this.gs.sim.cycleMode(t), { color: C.fg });
     // карточка характеристик
     const third = T.slow ? `Замедл. ${Math.round((1 - st.slow) * 100)}%` : `Скор. ${st.rate}/с`;
-    const lines = `${T.name} · Ур. ${t.level + 1}/${MAXL + 1}`, line2 = `Урон ${st.dmg} · Дальн. ${st.range} · ${third}`;
+    const lines = `${T.name} · Ур. ${t.level + 1}/${MAXL + 1}`, line2 = `${st.dmg ? `Урон ${st.dmg}` : 'Без урона'} · Дальн. ${st.range} · ${third}`;
     const t1 = text(this, 0, 0, lines, 13 * u, { display: true, color: C.gold }), t2 = text(this, 0, 0, line2, 11.5 * u, { bold: false, color: C.fg });
     const cw = Math.max(t1.width, t2.width) + 20, ch = t1.height + t2.height + 12;
     const below = !flip;
@@ -332,12 +334,12 @@ export class UIScene extends Phaser.Scene {
   hideTip() { this.tip?.destroy(); this.tip = undefined; }
   private heroTip(k: TowerType, b: Button) {
     const T = TOWERS[k], extra = T.splash ? ` · взрыв ${T.splash[0]}` : T.slow ? ` · замедл. ${Math.round((1 - T.slow[0]) * 100)}%` : '';
-    this.tipAt(`${T.name} · ${T.cost}`, `${T.desc}\nУрон ${T.dmg[0]} · дальн. ${T.range[0]} · ${T.rate[0]}/с${extra}`, b);
+    this.tipAt(`${T.name} · ${T.cost}`, `${T.desc}\n${T.dmg[0] ? `Урон ${T.dmg[0]}` : 'Без урона'} · дальн. ${T.range[0]} · ${T.rate[0]}/с${extra}`, b);
   }
   private waveTip() {
     const S = this.S, n = Math.min(MAXW, S.wave + 1), c = waveComp(n);
     const list = EORDER.filter(k => c[k]).map(k => `${ENEMY[k].name} ×${c[k]}${ENEMY[k].armor ? ' (броня)' : ''}`).join('\n');
-    this.tipAt(`Волна ${n}`, list + (S.active && !S.queue.length ? `\nДосрочный вызов: +${15 + 2 * (S.wave + 1)} золота` : ''), this.waveBtn);
+    this.tipAt(`Волна ${n}`, list + (S.active && !S.queue.length ? `\nДосрочный вызов: +${15 + 2 * (S.wave + 1)} золота` : !S.active && S.next > 0 ? `\nНачнётся сама через ${Math.ceil(S.next)} с` : ''), this.waveBtn);
   }
   showEnemyInfo(e: Enemy) {
     const L = layout(), p = worldToScreen(L, e.x, e.y), E = ENEMY[e.type];

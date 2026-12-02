@@ -1,6 +1,6 @@
 // Автосохранение партии между волнами: после перезагрузки можно продолжить с той же волны.
 import { CELL, TOWERS, type TowerType, type TargetMode, type AbilityType } from './data';
-import type { Sim } from './sim';
+import { WAVE_GAP, type Sim } from './sim';
 
 const KEY = 'last-line-save';
 
@@ -34,6 +34,7 @@ export function restore(sim: Sim, d: SaveData) {
   const S = sim.S;
   S.gold = d.gold; S.lives = d.lives; S.wave = d.wave; S.score = d.score; S.kills = d.kills; S.time = d.time;
   S.cd = { ...S.cd, ...d.cd };
+  S.next = S.nextMax = WAVE_GAP;
   for (const t of d.towers) {
     if (!TOWERS[t.type] || !sim.canBuild(t.c, t.r)) continue;
     const tower = { id: 100000 + S.towers.length, type: t.type, level: Math.max(0, Math.min(3, t.level)), c: t.c, r: t.r, x: t.c * CELL + CELL / 2, y: t.r * CELL + CELL / 2, cd: 0, angle: -0.6, spent: t.spent, recoil: 0, tgt: null, mode: t.mode };
