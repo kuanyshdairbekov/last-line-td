@@ -68,7 +68,10 @@ class Platform {
     document.addEventListener('fullscreenchange', () => this.emit());
 
     // iPhone: документ не должен прокручиваться (иначе касания смещаются относительно холста)
-    const unscroll = () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); this.bounds(); };
+    // (кроме ввода текста: iOS сдвигает страницу, чтобы поле было видно над клавиатурой)
+    const unscroll = () => { if (!typing() && (window.scrollX || window.scrollY)) window.scrollTo(0, 0); this.bounds(); };
+    // клавиатура закрылась — вернуть страницу на место и пересчитать экран
+    document.addEventListener('focusout', () => setTimeout(() => { if (!typing()) { window.scrollTo(0, 0); this.emit(); } }, 120));
     window.addEventListener('scroll', unscroll, { passive: true });
     window.visualViewport?.addEventListener('scroll', () => this.bounds(), { passive: true });
     // запрет масштабирования жестами и двойным касанием (Safari игнорирует user-scalable=no)
@@ -169,3 +172,6 @@ class Platform {
   }
 }
 export const platform = new Platform();
+
+/** Игрок вводит текст: экранная клавиатура меняет видимую область — это не повод перестраивать интерфейс. */
+export function typing() { const el = document.activeElement; return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'); }

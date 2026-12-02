@@ -3,7 +3,7 @@ import { ATLAS, hex } from '../assets';
 import { RUNE_FRAMES, TKEYS, TOWERS, MAXW } from '../game/data';
 import { audio } from '../audio';
 import { platform } from '../platform';
-import { layout, cssCamera, LAYOUT_EVENT } from '../layout';
+import { layout, cssCamera, LAYOUT_EVENT, clearScene } from '../layout';
 import { Button, text } from '../ui/widgets';
 import { C, FONT } from '../ui/theme';
 import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
@@ -48,7 +48,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private build() {
-    this.children.removeAll(true);
+    clearScene(this);
     this.tweens.killAll();
     cssCamera(this.cameras.main);
     const L = layout(), u = L.u, S = L.safe;

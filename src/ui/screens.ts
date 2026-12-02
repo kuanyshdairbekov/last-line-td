@@ -51,11 +51,25 @@ export function openHowTo(scene: Scene, onClose?: () => void) {
   ] : [
     '• 1–4 — выбрать героиню, клик по клетке — поставить. ПКМ или Esc — отмена.',
     '• Клик по героине — улучшить, продать, сменить цель.',
-    '• Пробел — волна (досрочный вызов даёт бонус золота). Q/W/E — магия, P — пауза, F — полный экран.',
+    '• Волны стартуют сами по таймеру; Пробел — вызвать раньше (досрочный вызов даёт бонус золота). Q/W/E — магия, P — пауза, F — полный экран.',
     '• Наведите курсор на кнопку, чтобы увидеть подсказку.'
   ];
   m.paragraph(lines.join('\n'), { align: 'left', size: 13 });
+  m.paragraph('Очки: враги, отбитые волны, досрочный вызов и уцелевший замок — подробно в «Лидерборд → ?».', { color: C.gold, size: 12 });
   m.paragraph('Броня гасит слабые удары: против самураев, големов и демонов нужны Ведьма огня и Кицунэ. Шаманок выбивайте режимом цели «Слабый».', { color: C.muted, size: 12 });
+  return m.open();
+}
+
+/** Как начисляются очки (те же правила, что в sim.ts и в проверке на сервере — game/score.ts). */
+export function openScoring(scene: Scene, onClose?: () => void) {
+  const m = new Modal(scene, { title: 'Как считаются очки', onClose: onClose || (() => { /* закрыть */ }), width: 420, depth: 230 });
+  m.paragraph([
+    '• Враг — его награда в золоте × 10. Гоблин ≈ 50, самурай ≈ 140, демон-лорд ≈ 700; с каждой волной награда растёт на 3,5%.',
+    '• Отбитая волна — 100 × номер волны (10-я волна — 1 000). Засчитывается, когда побеждён её последний враг, даже если уже вызвана следующая.',
+    '• Досрочный вызов волны — (15 + 2 × номер волны) × 5.',
+    '• Победа на 30-й волне — ещё 500 за каждую уцелевшую жизнь замка.'
+  ].join('\n'), { align: 'left', size: 13 });
+  m.paragraph('В рейтинге — ваш лучший результат за неделю и за всё время. Он отправляется в конце партии, если указано имя.', { color: C.muted, size: 12 });
   return m.open();
 }
 
@@ -103,7 +117,9 @@ export function openLeaderboard(scene: Scene, onClose?: () => void) {
   m.custom((rowsN + 2) * rowH, (c, x, y, w) => { box = { c, x, y, w }; render(); });
   let nameBtn: Button | null = null;
   m.custom(m.rowH, (c, x, y, w) => {
-    nameBtn = new Button(scene, x, y, { w, h: m.rowH, label: hasName() ? `Ваше имя: ${playerName()}` : 'Указать имя для рейтинга', icon: 'info', iconSize: m.rowH * 0.45, layout: 'row', labelSize: 14 * u,
+    const qw = m.rowH;
+    c.add(new Button(scene, x + w - qw, y, { w: qw, h: m.rowH, icon: 'info', iconSize: m.rowH * 0.45, onTap: () => openScoring(scene) }));
+    nameBtn = new Button(scene, x, y, { w: w - qw - 8, h: m.rowH, label: hasName() ? `Ваше имя: ${playerName()}` : 'Указать имя для рейтинга', icon: 'flag', iconSize: m.rowH * 0.45, layout: 'row', labelSize: 14 * u,
       onTap: () => openNameEntry(scene, () => { nameBtn?.setLabel(`Ваше имя: ${playerName()}`); render(); }) });
     c.add(nameBtn);
   });

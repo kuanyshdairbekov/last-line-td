@@ -6,7 +6,7 @@ import { BackdropScene } from './scenes/BackdropScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
-import { platform } from './platform';
+import { platform, typing } from './platform';
 import { refreshLayout, layout, LAYOUT_EVENT } from './layout';
 import { installDiag, diag, envSnapshot } from './diag';
 
@@ -37,9 +37,18 @@ async function start() {
 
   // любое изменение экрана: поворот, панель браузера, полный экран, безопасные зоны Telegram
   let raf = 0;
+  let layoutKey = JSON.stringify([L.cssW, L.cssH, L.dpr, L.mode, L.safe]);
   platform.onResize(() => {
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => { refreshLayout(); platform.fitGame(game); game.scale.updateBounds(); game.events.emit(LAYOUT_EVENT); });
+    raf = requestAnimationFrame(() => {
+      // клавиатура на iPhone/в Telegram сжимает видимую область — перестройка закрыла бы окно ввода имени
+      if (typing()) return;
+      const L = refreshLayout(); platform.fitGame(game); game.scale.updateBounds();
+      // интерфейс перестраивается, только если раскладка действительно изменилась
+      const key = JSON.stringify([L.cssW, L.cssH, L.dpr, L.mode, L.safe]);
+      if (key === layoutKey) return;
+      layoutKey = key; game.events.emit(LAYOUT_EVENT);
+    });
   });
   // координаты касаний считаются от границ холста — держим их свежими (прокрутка, масштаб, перед каждым касанием)
   platform.onBounds(() => game.scale.updateBounds());
