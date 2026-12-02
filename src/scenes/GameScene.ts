@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ATLAS, BG, BG_WINTER, hex } from '../assets';
+import { ATLAS, hex } from '../assets';
 import {
   W, H, CELL, MAXHP, FORT, FLAMES, TOWERS, ENEMY_LIFT, ENEMY_TOP,
   TOWER_FRAMES, ENEMY_FRAMES, RUNE_FRAMES, FLAME_FRAMES, BANNER_FRAMES, FLY, type TowerType, type MapId, type EnemyType
@@ -51,7 +51,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.hover = null; this.pending = null; this.press = null; this.bossMusic = false;
-    this.add.image(0, 0, MAP.winter ? BG_WINTER : BG).setOrigin(0).setScale(0.5);
+    this.add.image(0, 0, MAP.bg).setOrigin(0).setScale(0.5);
     this.fort = this.add.image(530, 208, ATLAS, 'fort_20').setScale(0.5).setDepth(D.fort);
     // новогодняя карта: снег и гирлянды на замке, праздничные аксессуары у героинь и врагов
     if (MAP.winter) this.add.image(530, 208, ATLAS, 'fort_snow').setOrigin(0).setScale(0.5).setDepth(D.fort + 0.5);
@@ -314,6 +314,12 @@ export class GameScene extends Phaser.Scene {
       const sy = ((i * 41.3 + tm * (18 + (i % 5) * 5)) % (H + 20)) - 10;
       P.get('snowflake', sx, sy, D.petals).setRotation(tm + i).setScale(0.5 * (0.7 + (i % 3) * 0.25));
     }
+    // песчаная позёмка на пустынной карте
+    else if (!low && MAP.id === 'desert') for (let i = 0; i < 34; i++) {
+      const sx = ((i * 89 + tm * (34 + (i % 5) * 9)) % (W + 40)) - 20;
+      const sy = ((i * 47.9 + tm * (3 + (i % 3) * 2)) % H) + Math.sin(tm * 1.7 + i * 0.8) * 6;
+      P.get('dust', sx, sy, D.petals).setRotation(Math.sin(tm + i) * 0.4).setScale(0.5 * (0.7 + (i % 4) * 0.2)).setAlpha(0.55 + (i % 3) * 0.15);
+    }
     // лепестки сакуры (в экономном режиме — без них)
     else if (!low) for (let i = 0; i < 26; i++) {
       const ppx = ((i * 97 + tm * (14 + (i % 5) * 4)) % (W + 40)) - 20;
@@ -357,13 +363,13 @@ export class GameScene extends Phaser.Scene {
 
   private drawPortal(tm: number) {
     const P = this.pool;
-    const py = FLY.y0, tint = MAP.winter ? 0xc6ecff : 0xe6c6ff;
-    P.get('portal_glow', 6, py, D.portal).setTint(MAP.winter ? 0x9fdcff : 0xffffff);
+    const py = FLY.y0, desert = MAP.id === 'desert', tint = MAP.winter ? 0xc6ecff : desert ? 0xffd7a0 : 0xe6c6ff;
+    P.get('portal_glow', 6, py, D.portal).setTint(MAP.winter ? 0x9fdcff : desert ? 0xffc27a : 0xffffff);
     P.get(`rune_portal_a_${runeFrame(tm * 0.9)}`, 6, py, D.portal).setTint(tint);
     P.get(`rune_portal_b_${runeFrame(-tm * 1.4)}`, 6, py, D.portal).setAlpha(0.8);
     for (let i = 0; i < 4; i++) {
       const a = tm * 1.5 + i * 1.57;
-      P.get('fx_star', 8 + Math.cos(a) * 8, py + Math.sin(a) * 22, D.portal).setTint(MAP.winter ? 0xe8f8ff : 0xf3dcff).setScale(0.5 * Math.max(0.2, 2 + Math.sin(tm * 5 + i)) / 8);
+      P.get('fx_star', 8 + Math.cos(a) * 8, py + Math.sin(a) * 22, D.portal).setTint(MAP.winter ? 0xe8f8ff : desert ? 0xfff0cc : 0xf3dcff).setScale(0.5 * Math.max(0.2, 2 + Math.sin(tm * 5 + i)) / 8);
     }
   }
 

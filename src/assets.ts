@@ -1,7 +1,6 @@
 // Пути и ключи ассетов. Сами файлы создаются командой `npm run bake`.
 export const ATLAS = 'atlas';
 export const BG = 'background';
-export const BG_WINTER = 'background_winter';
 /** Героини и враги без ИИ-портрета — иконка из векторного рендера (public/assets/icons). */
 const VECTOR_ICON = new Set(['garland', 'snowman', 'snowball']);
 

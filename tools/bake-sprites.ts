@@ -9,6 +9,7 @@ import { towerBase, towerGlow, towerRune, towerBody, towerWeapon, frostCrystal, 
 import { enemyFrame, slowRing, healerAura, armorIcon } from './art/enemies';
 import * as world from './art/world';
 import * as xmas from './art/xmas';
+import * as desert from './art/desert';
 import { setMap } from '../src/game/path';
 import { ICONS, drawIcon, appIcon } from './art/ui';
 import {
@@ -106,6 +107,7 @@ add('m_star', -14, -14, 14, 14, world.meteorStar);
 add('m_trail', -7, -119, 49, 7, world.meteorTrail);
 add('petal', -4, -3, 4, 3, world.petal);
 add('snowflake', -5, -5, 5, 5, xmas.snowflake);
+add('dust', -4, -3, 4, 3, desert.dust);
 add('p_bauble', -10, -10, 10, 10, xmas.projBauble);
 add('banner_bg', 0, 0, W, 92, world.bannerBg);
 
@@ -189,6 +191,10 @@ async function main() {
   const bgw = createCanvas(W * SCALE, H * SCALE), bgwg = bgw.getContext('2d') as unknown as G;
   bgwg.scale(SCALE, SCALE); setMap('winter'); xmas.winterBackground(bgwg); setMap('sakura');
   writeFileSync(join(OUT, 'sprites', 'background_winter.png'), bgw.toBuffer('image/png'));
+  // пустынная карта
+  const bgd = createCanvas(W * SCALE, H * SCALE), bgdg = bgd.getContext('2d') as unknown as G;
+  bgdg.scale(SCALE, SCALE); setMap('desert'); desert.desertBackground(bgdg); setMap('sakura');
+  writeFileSync(join(OUT, 'sprites', 'background_desert.png'), bgd.toBuffer('image/png'));
 
   // иконки для интерфейса
   for (const t of TKEYS) {
