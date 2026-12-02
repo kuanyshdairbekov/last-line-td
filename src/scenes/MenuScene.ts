@@ -106,7 +106,7 @@ export class MenuScene extends Phaser.Scene {
     // кнопки разделов
     const bw = wide ? Math.min(280 * u, S.w * 0.34) : Math.min(300 * u, S.w - 40);
     const save = readSave();
-    const nItems = save ? 5 : 4;
+    const nItems = save ? 6 : 5;
     const bh = Math.max(44, Math.min(52 * u, (S.h - 30 * u) / (nItems * 1.22))), gap = Math.min(10 * u, bh * 0.2);
     const bx = wide ? S.x + S.w * 0.6 + (S.w * 0.4 - bw) / 2 : S.x + (S.w - bw) / 2;
     const total = nItems * bh + (nItems - 1) * gap;
@@ -116,6 +116,10 @@ export class MenuScene extends Phaser.Scene {
         { label: `Продолжить · ${save.map === 'winter' ? 'зима, ' : save.map === 'desert' ? 'пустыня, ' : ''}волна ${save.wave}`, icon: 'play', primary: true, on: () => this.start(true) },
         { label: 'Новая игра', icon: 'restart', on: () => this.modal((sc, close) => confirm(sc, 'Начать новую игру?', `Сохранённая партия (волна ${save.wave}) будет удалена.`, 'Начать', () => { this.pickMap(); }, close)) }
       ] : [{ label: 'Играть', icon: 'play', primary: true, on: () => this.pickMap() }]),
+      // выбор карты прямо из меню (при сохранённой партии — после подтверждения, что она будет удалена)
+      { label: 'Выбор карты', icon: 'target', on: () => save
+        ? this.modal((sc, close) => confirm(sc, 'Выбрать другую карту?', `Сохранённая партия (волна ${save.wave}) будет удалена.`, 'Выбрать', () => { this.pickMap(); }, close))
+        : this.pickMap() },
       { label: 'Лидерборд', icon: 'flag', on: () => this.modal(openLeaderboard) },
       { label: 'Настройки', icon: 'menu', on: () => this.modal(openSettings) },
       { label: 'Об игре', icon: 'info', on: () => this.modal(openAbout) }
