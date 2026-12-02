@@ -56,12 +56,12 @@ export function stat(t: { type: TowerType; level: number }): TowerStat {
   const T = TOWERS[t.type], l = t.level;
   return { range: T.range[l], dmg: T.dmg[l], rate: T.rate[l], splash: T.splash ? T.splash[l] : 0, slow: T.slow ? T.slow[l] : 1 };
 }
-export function hpMul(n: number) { const b = 1 + 0.22 * (n - 1) + 0.017 * (n - 1) * (n - 1); return n > 17 ? b * (1 + 0.05 * (n - 17)) : b; }
+export function hpMul(n: number) { const b = 1 + 0.22 * (n - 1) + 0.017 * (n - 1) * (n - 1); return n > 17 ? b * (1 + 0.09 * (n - 17)) : b; }   // поздние волны (18+) заметно крепче
 export function waveComp(n: number): Record<EnemyType, number> {
-  const late = n > 17 ? 1 + 0.035 * (n - 17) : 1;
+  const late = n > 17 ? 1 + 0.06 * (n - 17) : 1;   // и многочисленнее
   const L = (v: number) => Math.floor(v * late);
   return {
-    grunt: L(Math.min(4 + n + Math.floor(n / 4), 30)),
+    grunt: L(Math.min(4 + n + Math.floor(n / 4), 36)),
     runner: n >= 3 ? L(Math.floor(n * 0.7) + 1) : 0,
     flyer: n >= 6 ? L(Math.floor((n - 4) * 0.6)) : 0,
     healer: n >= 5 ? L(1 + Math.floor((n - 5) / 2)) : 0,
