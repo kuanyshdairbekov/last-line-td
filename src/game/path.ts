@@ -1,13 +1,23 @@
-import { CELL, COLS, ROWS, OBST, PATH_PTS } from './data.js';
+import { CELL, COLS, ROWS, OBST, PATH_PTS, FLY, MAPS, type MapId, type MapDef } from './data.js';
 
 export interface Seg { x0: number; y0: number; x1: number; y1: number; len: number; start: number; ang: number; }
 
 export const segs: Seg[] = [];
 export let TOTAL = 0;
 export const blocked: boolean[][] = [];
+for (let r = 0; r < ROWS; r++) { blocked.push([]); for (let c = 0; c < COLS; c++) blocked[r].push(false); }
 
-(function () {
-  for (let r = 0; r < ROWS; r++) { blocked.push([]); for (let c = 0; c < COLS; c++) blocked[r].push(false); }
+/** Текущая карта. */
+export let MAP: MapDef = MAPS.sakura;
+
+/** Переключает карту: путь, препятствия, линия полёта. Массивы меняются на месте — импортированные ссылки остаются живыми. */
+export function setMap(id: MapId) {
+  MAP = MAPS[id] || MAPS.sakura;
+  PATH_PTS.length = 0; PATH_PTS.push(...MAP.path);
+  OBST.length = 0; OBST.push(...MAP.obst);
+  FLY.y0 = MAP.flyY; FLY.len = Math.hypot(FLY.x1 - FLY.x0, FLY.y1 - FLY.y0);
+  segs.length = 0; TOTAL = 0;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) blocked[r][c] = false;
   for (let i = 0; i < PATH_PTS.length - 1; i++) {
     const a = PATH_PTS[i], b = PATH_PTS[i + 1];
     const x0 = a[0] * CELL + CELL / 2, y0 = a[1] * CELL + CELL / 2, x1 = b[0] * CELL + CELL / 2, y1 = b[1] * CELL + CELL / 2;
@@ -23,8 +33,9 @@ export const blocked: boolean[][] = [];
     }
   }
   OBST.forEach(o => { blocked[o[2]][o[1]] = true; });
-  for (let r = 6; r <= 9; r++) { blocked[r][14] = true; blocked[r][15] = true; }
-})();
+  for (let r = 6; r <= 9; r++) { blocked[r][14] = true; blocked[r][15] = true; }   // замок
+}
+setMap('sakura');
 
 export interface PathPos { x: number; y: number; a: number; }
 

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ATLAS, hex } from '../assets';
-import { RUNE_FRAMES, TKEYS, TOWERS, MAXW } from '../game/data';
+import { RUNE_FRAMES, MAPS, TOWERS, MAXW, type MapId } from '../game/data';
 import { audio } from '../audio';
 import { platform } from '../platform';
 import { layout, cssCamera, LAYOUT_EVENT, clearScene } from '../layout';
@@ -8,7 +8,7 @@ import { Button, text } from '../ui/widgets';
 import { C, FONT } from '../ui/theme';
 import { settings, VERSION, STUDIO, AUTHOR } from '../settings';
 import { flushPending } from '../net/leaderboard';
-import { openSettings, openAbout, openLeaderboard, openInstallHint, confirm, bestWave } from '../ui/screens';
+import { openSettings, openAbout, openLeaderboard, openInstallHint, openMapPick, confirm, bestWave } from '../ui/screens';
 import { readSave, clearSave } from '../game/save';
 
 interface Heroine { img: Phaser.GameObjects.Image; baseY: number; ph: number; }
@@ -40,7 +40,9 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.fadeIn(this.intro ? 450 : 200, 19, 13, 36);
   }
 
-  start(resume = false) { if (this.modalOpen) return; audio.play('click'); platform.haptic('medium'); this.scene.start('game', { resume }); }
+  start(resume = false, map: MapId = 'sakura') { if (this.modalOpen) return; audio.play('click'); platform.haptic('medium'); this.scene.start('game', { resume, map }); }
+  /** Новая партия: сначала выбор карты. */
+  private pickMap() { this.modal((sc, close) => openMapPick(sc, id => { clearSave(); close(); this.start(false, id); }, close)); }
 
   private modal(open: (s: Phaser.Scene, onClose: () => void) => unknown) {
     this.modalOpen = true;
@@ -75,15 +77,15 @@ export class MenuScene extends Phaser.Scene {
     const jp = text(this, artCx, titleY - big * 0.62, '最後の砦', big * 0.42, { color: C.pink, stroke: '#2a1a3d', strokeThickness: 5, fontFamily: FONT.jp }).setOrigin(0.5, 1);
     const title = text(this, artCx, titleY, 'ПОСЛЕДНИЙ РУБЕЖ', big, { display: true, color: C.gold, stroke: '#2a1a3d', strokeThickness: 8 }).setOrigin(0.5);
     if (title.width > artW - 24 * u) title.setFontSize(Math.floor(big * (artW - 24 * u) / title.width));
-    const best = bestWave();
-    const tag = text(this, artCx, titleY + big * 0.66, best ? `Лучший результат: волна ${best} из ${MAXW}` : `Удержите замок 30 волн осады`, 14 * u, { bold: false, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0);
+    const best = bestWave(), bestW = bestWave('winter');
+    const tag = text(this, artCx, titleY + big * 0.66, best || bestW ? `Рекорд: сакура — волна ${best}` + (bestW ? ` · зима — ${bestW}` : '') + ` из ${MAXW}` : `Удержите замок 30 волн осады`, 14 * u, { bold: false, stroke: '#2a1a3d', strokeThickness: 4 }).setOrigin(0.5, 0);
 
     // героини (ИИ-арт), слегка покачиваются
     this.heroines = [];
     const hh = Math.min(wide ? S.h * 0.38 : S.h * 0.24, 220 * u);
     const hy = wide ? S.y + S.h * 0.66 : S.y + S.h * 0.34;
     const spacing = Math.min(artW / 4.2, hh * 0.8);
-    TKEYS.forEach((t, i) => {
+    MAPS.sakura.towers.forEach((t, i) => {
       const x = artCx + (i - 1.5) * spacing, y = hy + Math.abs(i - 1.5) * -10 * u;
       const glow = this.add.ellipse(x, y + hh * 0.46, hh * 0.62, hh * 0.13, hex(TOWERS[t].color), 0.35);
       const img = this.add.image(x, y, `icon_tower_${t}`);
@@ -111,9 +113,9 @@ export class MenuScene extends Phaser.Scene {
     const by = wide ? S.y + (S.h - total) / 2 - 10 * u : Math.min(S.y + S.h - total - 70 * u, hy + 70 * u);
     const items: { label: string; icon: string; primary?: boolean; on: () => void }[] = [
       ...(save ? [
-        { label: `Продолжить · волна ${save.wave}`, icon: 'play', primary: true, on: () => this.start(true) },
-        { label: 'Новая игра', icon: 'restart', on: () => this.modal((sc, close) => confirm(sc, 'Начать новую игру?', `Сохранённая партия (волна ${save.wave}) будет удалена.`, 'Начать', () => { clearSave(); this.start(); }, close)) }
-      ] : [{ label: 'Играть', icon: 'play', primary: true, on: () => this.start() }]),
+        { label: `Продолжить · ${save.map === 'winter' ? 'зима, ' : ''}волна ${save.wave}`, icon: 'play', primary: true, on: () => this.start(true) },
+        { label: 'Новая игра', icon: 'restart', on: () => this.modal((sc, close) => confirm(sc, 'Начать новую игру?', `Сохранённая партия (волна ${save.wave}) будет удалена.`, 'Начать', () => { this.pickMap(); }, close)) }
+      ] : [{ label: 'Играть', icon: 'play', primary: true, on: () => this.pickMap() }]),
       { label: 'Лидерборд', icon: 'flag', on: () => this.modal(openLeaderboard) },
       { label: 'Настройки', icon: 'menu', on: () => this.modal(openSettings) },
       { label: 'Об игре', icon: 'info', on: () => this.modal(openAbout) }

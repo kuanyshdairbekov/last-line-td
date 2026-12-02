@@ -8,6 +8,8 @@ import type { G } from './art/helpers';
 import { towerBase, towerGlow, towerRune, towerBody, towerWeapon, frostCrystal, frostCrystalGlow, towerFull, RECOIL_STEPS } from './art/towers';
 import { enemyFrame, slowRing, healerAura, armorIcon } from './art/enemies';
 import * as world from './art/world';
+import * as xmas from './art/xmas';
+import { setMap } from '../src/game/path';
 import { ICONS, drawIcon, appIcon } from './art/ui';
 import {
   TKEYS, EORDER, ENEMY, ENEMY_LIFT, W, H,
@@ -43,6 +45,8 @@ for (const t of TKEYS) {
 add('t_glow', -16, 2, 16, 16, towerGlow);
 for (let i = 0; i < RUNE_FRAMES; i++) add(`t_rune_${i}`, -15, 2, 15, 17, g => towerRune(g, i / RUNE_FRAMES * Math.PI / 3));
 add('t_crystal', -9, -9, 9, 9, frostCrystal);
+// новогодние аксессуары героинь (голова неподвижна — один кадр на героиню)
+for (const t of TKEYS) add(`t_xmas_${t}`, -36, -42, 34, 24, g => xmas.towerFestive(g, t));
 add('t_crystal_glow', -12, -12, 12, 12, frostCrystalGlow);
 
 // ---------- враги ----------
@@ -55,6 +59,11 @@ for (const t of EORDER) {
     add(`e_${t}_${i}`, -36 * k, -(lift + 38 * k), 36 * k, Math.max(r * 1.6 + 4, 23 * k), g => enemyFrame(g, t, Math.sin(ph), tm));
   }
   add(`e_slow_${t}`, -(r + 10), -(r + 10), r + 10, r + 10, g => slowRing(g, r));
+  // новогодние аксессуары врагов — по кадру на кадр ходьбы (повторяют покачивание тела)
+  if (xmas.hasEnemyFestive(t)) for (let i = 0; i < ENEMY_FRAMES; i++) {
+    const ph = i / ENEMY_FRAMES * Math.PI * 2, tm = t === 'flyer' ? ph / 5 : ph;
+    add(`e_xmas_${t}_${i}`, -36 * k, -(lift + 50 * k), 36 * k, Math.max(r * 1.6 + 4, 23 * k), g => xmas.enemyFestive(g, t, Math.sin(ph), tm));
+  }
 }
 add('e_aura', -82, -82, 82, 82, healerAura);
 add('e_armor', -4, -2, 4, 6, armorIcon);
@@ -71,6 +80,7 @@ for (let i = 0; i < BANNER_FRAMES; i++) {
   add(`banner_${i}`, 0, 0, B1.x - B0.x, B1.y - B0.y, g => { g.translate(-B0.x, -B0.y); world.banner(g, wv, 14); });
   add(`bannerS_${i}`, 0, 0, B1.x - B0.x, B1.y - B0.y, g => { g.translate(-B0.x, -B0.y); world.banner(g, wv, 7); });
 }
+add('fort_snow', 0, 0, F1.x - F0.x, F1.y - F0.y, g => { g.translate(-F0.x, -F0.y); xmas.fortSnow(g); });
 for (let i = 0; i < FLAME_FRAMES; i++) add(`flame_${i}`, -19, -22, 19, 16, g => world.flame(g, 6.5, 0.5 + 0.5 * Math.sin(i / FLAME_FRAMES * Math.PI * 2)));
 add('portal_glow', -6, -52, 46, 52, world.portalGlow);
 for (let i = 0; i < RUNE_FRAMES; i++) {
@@ -95,6 +105,8 @@ add('p_snipe', -38, -6, 8, 6, world.projSnipe);
 add('m_star', -14, -14, 14, 14, world.meteorStar);
 add('m_trail', -7, -119, 49, 7, world.meteorTrail);
 add('petal', -4, -3, 4, 3, world.petal);
+add('snowflake', -5, -5, 5, 5, xmas.snowflake);
+add('p_bauble', -10, -10, 10, 10, xmas.projBauble);
 add('banner_bg', 0, 0, W, 92, world.bannerBg);
 
 // ---------- иконки интерфейса (сетка 24 → 104 px) ----------
@@ -171,8 +183,12 @@ async function main() {
     const L = async (n: string) => loadImage(join(artDir, `decor_${n}.webp`)) as unknown as CanvasImageSource;
     decor = { sakura_big: await L('sakura_big'), sakura_small: await L('sakura_small'), lantern: await L('lantern'), boulder: await L('boulder'), rocks: await L('rocks') };
   }
-  world.background(bgg, decor);
+  setMap('sakura'); world.background(bgg, decor);
   writeFileSync(join(OUT, 'sprites', 'background.png'), bg.toBuffer('image/png'));
+  // зимняя карта
+  const bgw = createCanvas(W * SCALE, H * SCALE), bgwg = bgw.getContext('2d') as unknown as G;
+  bgwg.scale(SCALE, SCALE); setMap('winter'); xmas.winterBackground(bgwg); setMap('sakura');
+  writeFileSync(join(OUT, 'sprites', 'background_winter.png'), bgw.toBuffer('image/png'));
 
   // иконки для интерфейса
   for (const t of TKEYS) {

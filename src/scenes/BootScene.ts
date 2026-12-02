@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ATLAS, BG, SFX_KEYS, icon } from '../assets';
+import { ATLAS, BG, BG_WINTER, SFX_KEYS, icon } from '../assets';
 import { TKEYS, EORDER } from '../game/data';
 import { audio } from '../audio';
 import { layout, cssCamera, LAYOUT_EVENT, clearScene } from '../layout';
@@ -28,6 +28,7 @@ export class BootScene extends Phaser.Scene {
     this.load.setPath('assets/');
     this.load.multiatlas(ATLAS, 'sprites/atlas.json', 'assets/sprites/'); // путь картинок не наследует setPath
     this.load.image(BG, 'sprites/background.png');
+    this.load.image(BG_WINTER, 'sprites/background_winter.png');
     this.load.image('keyart', 'art/keyart.webp');
     this.load.setPath('');
     for (const k of TKEYS) this.load.image(`icon_tower_${k}`, icon.tower(k));

@@ -8,8 +8,9 @@
 import { G, INK, TAU, circ, ell, fo, star4, runeCircle, face, ribbonBow } from './helpers';
 import type { TowerType } from '../../src/game/data';
 import { TOWERS } from '../../src/game/data';
+import { garlandBody, garlandWeapon } from './xmas';
 
-export const TOP_Y: Record<TowerType, number> = { cannon: -29, arrow: -18, frost: -23, sniper: -24 };
+export const TOP_Y: Record<TowerType, number> = { cannon: -29, arrow: -18, frost: -23, sniper: -24, garland: -22 };
 
 export function towerBase(g: G, type: TowerType, l: number) {
   const col = TOWERS[type].color;
@@ -215,6 +216,7 @@ export function towerBody(g: G, type: TowerType, l: number, tm: number) {
   if (type === 'arrow') archerBody(g, l, tm, col);
   else if (type === 'cannon') witchBody(g, l, tm);
   else if (type === 'frost') frostBody(g, l, tm, col);
+  else if (type === 'garland') garlandBody(g, l, tm, col);
   else foxBody(g, l, tm);
   if (l >= 2) halo(g, TOP_Y[type]);
 }
@@ -224,6 +226,7 @@ export function towerWeapon(g: G, type: TowerType, l: number, rc: number) {
   if (type === 'arrow') archerWeapon(g, l, rc, col);
   else if (type === 'cannon') witchWeapon(g, l, rc);
   else if (type === 'sniper') foxWeapon(g, l, rc, col);
+  else if (type === 'garland') garlandWeapon(g, l, rc);
 }
 export const WEAPON_PIVOT_Y = -2;
 export const RECOIL_STEPS = [0, 0.45, 0.9];

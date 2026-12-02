@@ -4,6 +4,7 @@
 import { G, INK, TAU, circ, ell, rr, ol, fo, star4, eye, face, ribbonBow } from './helpers';
 import type { EnemyType } from '../../src/game/data';
 import { ENEMY, ENEMY_LIFT } from '../../src/game/data';
+import { snowmanBody, snowballBody } from './xmas';
 
 function body(g: G, ty: EnemyType, st: number, tm: number) {
   const e = { ph: 0 }; let i: number;
@@ -111,6 +112,10 @@ function body(g: G, ty: EnemyType, st: number, tm: number) {
       g.fillStyle = '#7fe0ff'; ell(g, -2.2, -7.8, 1.7, 2.3); ell(g, 2.2, -7.8, 1.7, 2.3);
       g.fillStyle = '#ffffff'; circ(g, -2.7, -8.6, 0.7); circ(g, 1.7, -8.6, 0.7);
       g.beginPath(); g.arc(8.8, 1.2 + st * 1.6, 3.8, 0, 6.283); fo(g, SQ, 1.1);
+    } else if (ty === 'snowman') {
+      snowmanBody(g, st, tm);
+    } else if (ty === 'snowball') {
+      snowballBody(g, st);
     } else if (ty === 'ram') {
       var OB = '#6fa8ff', OD = '#4f84e0';
       g.beginPath(); g.rect(-4.6 + st * 1.4, 3.6, 3.6, 5); fo(g, OD, 0.9); g.beginPath(); g.rect(1 - st * 1.4, 3.6, 3.6, 5); fo(g, OD, 0.9);
