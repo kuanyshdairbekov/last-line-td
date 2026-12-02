@@ -2,6 +2,7 @@
 // Запуск: npm run bake:sprites
 import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { G } from './art/helpers';
@@ -10,6 +11,7 @@ import { enemyFrame, slowRing, healerAura, armorIcon } from './art/enemies';
 import * as world from './art/world';
 import * as xmas from './art/xmas';
 import * as desert from './art/desert';
+import { raiderFrame, DESERT_SKINS } from './art/raiders';
 import { setMap } from '../src/game/path';
 import { ICONS, drawIcon, appIcon } from './art/ui';
 import {
@@ -64,6 +66,14 @@ for (const t of EORDER) {
   if (xmas.hasEnemyFestive(t)) for (let i = 0; i < ENEMY_FRAMES; i++) {
     const ph = i / ENEMY_FRAMES * Math.PI * 2, tm = t === 'flyer' ? ph / 5 : ph;
     add(`e_xmas_${t}_${i}`, -36 * k, -(lift + 50 * k), 36 * k, Math.max(r * 1.6 + 4, 23 * k), g => xmas.enemyFestive(g, t, Math.sin(ph), tm));
+  }
+}
+// пустынная карта: «отряд налётчиков» — свои кадры врагов в тех же рамках
+for (const t of DESERT_SKINS) {
+  const r = ENEMY[t].r, k = r / 8, lift = ENEMY_LIFT[t];
+  for (let i = 0; i < ENEMY_FRAMES; i++) {
+    const ph = i / ENEMY_FRAMES * Math.PI * 2, tm = t === 'flyer' ? ph / 5 : ph;
+    add(`e_desert_${t}_${i}`, -36 * k, -(lift + 38 * k), 36 * k, Math.max(r * 1.6 + 4, 23 * k), g => raiderFrame(g, t, Math.sin(ph), tm));
   }
 }
 add('e_aura', -82, -82, 82, 82, healerAura);
@@ -168,9 +178,11 @@ async function main() {
         pivot: { x: r.spec.ax * SCALE / r.sw, y: r.spec.ay * SCALE / r.sh }
       };
     });
-    const image = `atlas-${pi}.png`;
-    writeFileSync(join(OUT, 'sprites', image), c.toBuffer('image/png'));
-    console.log(`  ${image}: ${pw}×${ph}, кадров ${frames.length}`);
+    const file = `atlas-${pi}.png`, png = c.toBuffer('image/png');
+    writeFileSync(join(OUT, 'sprites', file), png);
+    console.log(`  ${file}: ${pw}×${ph}, кадров ${frames.length}`);
+    // хэш содержимого в адресе: service worker и браузер не отдадут старую картинку к новому atlas.json
+    const image = `${file}?h=${createHash('md5').update(png).digest('hex').slice(0, 10)}`;
     return { image, format: 'RGBA8888', size: { w: pw, h: ph }, scale: 1, frames };
   });
   writeFileSync(join(OUT, 'sprites', 'atlas.json'), JSON.stringify({ textures, meta: { app: 'last-line-td bake-sprites', scale: SCALE } }));
@@ -206,6 +218,11 @@ async function main() {
     const E = ENEMY[t], c = createCanvas(64, 64), g = c.getContext('2d') as unknown as G, sc = 44 / (3 * E.r);
     g.translate(32, 34 + 0.375 * E.r * sc); g.scale(sc, sc); enemyFrame(g, t, Math.sin(1), 0);
     writeFileSync(join(OUT, 'icons', `enemy_${t}.png`), c.toBuffer('image/png'));
+  }
+  for (const t of DESERT_SKINS) {
+    const E = ENEMY[t], c = createCanvas(64, 64), g = c.getContext('2d') as unknown as G, sc = 44 / (3 * E.r);
+    g.translate(32, 34 + 0.375 * E.r * sc); g.scale(sc, sc); raiderFrame(g, t, Math.sin(1), 0);
+    writeFileSync(join(OUT, 'icons', `enemy_desert_${t}.png`), c.toBuffer('image/png'));
   }
   // иконки приложения (PWA, Telegram)
   mkdirSync(join(OUT, '..', 'icons'), { recursive: true });

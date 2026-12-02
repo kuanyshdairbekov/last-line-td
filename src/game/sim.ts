@@ -5,7 +5,7 @@ import {
   TOWERS, ENEMY, EORDER, ABIL, MODES, DEATH_COLOR, SNOW_SPLIT,
   type TowerType, type EnemyType, type AbilityType, type TargetMode, type MapId
 } from './data.js';
-import { TOTAL, blocked, posAt, MAP } from './path.js';
+import { TOTAL, blocked, posAt, MAP, enemyName } from './path.js';
 
 export interface Tower {
   id: number; type: TowerType; level: number; c: number; r: number; x: number; y: number;
@@ -78,7 +78,7 @@ export function waveComp(n: number, map: MapId = MAP.id): Record<EnemyType, numb
 }
 function newTypes(n: number) {
   const c = waveComp(n), p: Partial<Record<EnemyType, number>> = n > 1 ? waveComp(n - 1) : {}, out: string[] = [];
-  EORDER.forEach(k => { if (c[k] && !p[k] && !(k === 'boss' && n > 5)) out.push(ENEMY[k].name); });
+  EORDER.forEach(k => { if (c[k] && !p[k] && !(k === 'boss' && n > 5)) out.push(enemyName(k)); });
   return out;
 }
 function compact<T extends { done?: boolean }>(a: T[]) { let j = 0; for (let i = 0; i < a.length; i++) if (!a[i].done) a[j++] = a[i]; a.length = j; }
