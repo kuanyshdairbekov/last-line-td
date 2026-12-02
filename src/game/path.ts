@@ -1,4 +1,4 @@
-import { CELL, COLS, ROWS, OBST, PATH_PTS, FLY, MAPS, type MapId, type MapDef } from './data.js';
+import { CELL, COLS, ROWS, OBST, PATH_PTS, FLY, MAPS, ENEMY, type MapId, type MapDef, type EnemyType } from './data.js';
 
 export interface Seg { x0: number; y0: number; x1: number; y1: number; len: number; start: number; ang: number; }
 
@@ -9,6 +9,9 @@ for (let r = 0; r < ROWS; r++) { blocked.push([]); for (let c = 0; c < COLS; c++
 
 /** Текущая карта. */
 export let MAP: MapDef = MAPS.sakura;
+
+/** Имя врага с учётом облика текущей карты (на пустыне гоблин — «Боевик» и т. д.). */
+export const enemyName = (t: EnemyType) => MAP.names?.[t] ?? ENEMY[t].name;
 
 /** Переключает карту: путь, препятствия, линия полёта. Массивы меняются на месте — импортированные ссылки остаются живыми. */
 export function setMap(id: MapId) {

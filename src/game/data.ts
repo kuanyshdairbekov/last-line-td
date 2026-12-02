@@ -90,6 +90,10 @@ export interface MapDef {
   winter: boolean;
   /** ключ картинки фона (public/assets/sprites/<bg>.png) */
   bg: string;
+  /** свои облики врагов на карте: кадры e_<skin>_<тип>_N, иконки icons/enemy_<skin>_<тип>.png; характеристики те же */
+  skin?: string;
+  /** имена врагов в обликах карты */
+  names?: Partial<Record<EnemyType, string>>;
 }
 export const MAPS: Record<MapId, MapDef> = {
   sakura: {
@@ -115,7 +119,10 @@ export const MAPS: Record<MapId, MapDef> = {
       ['c', 4, 4], ['c', 6, 6], ['c', 11, 6], ['b', 13, 6],
       ['h', 4, 0], ['h', 8, 0], ['h', 14, 0], ['p', 5, 1], ['p', 13, 2], ['p', 15, 4], ['b', 10, 4],
       ['p', 0, 8], ['h', 1, 9], ['b', 5, 9], ['H', 8, 9], ['c', 11, 9]],
-    flyY: 100, towers: ['arrow', 'cannon', 'frost', 'sniper'], winter: false, bg: 'background_desert'
+    flyY: 100, towers: ['arrow', 'cannon', 'frost', 'sniper'], winter: false, bg: 'background_desert',
+    // «отряд налётчиков» (tools/art/raiders.ts)
+    skin: 'desert',
+    names: { grunt: 'Боевик', runner: 'Налётчица', flyer: 'Дрон', healer: 'Медик', knight: 'Штурмовик', tank: 'Подрывник', ram: 'Багги-таран', boss: 'Главарь банды' }
   }
 };
 export const MAP_IDS: MapId[] = ['sakura', 'winter', 'desert'];

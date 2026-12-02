@@ -3,7 +3,7 @@ import { ATLAS, SFX_KEYS, icon } from '../assets';
 import { TKEYS, EORDER, MAPS, MAP_IDS } from '../game/data';
 import { audio } from '../audio';
 import { layout, cssCamera, LAYOUT_EVENT, clearScene } from '../layout';
-import { STUDIO } from '../settings';
+import { STUDIO, VERSION } from '../settings';
 import { FONT } from '../ui/theme';
 
 const MIN_SPLASH_MS = 2600;
@@ -26,12 +26,16 @@ export class BootScene extends Phaser.Scene {
     this.game.events.on(LAYOUT_EVENT, relayout);
     this.events.once('shutdown', () => this.game.events.off(LAYOUT_EVENT, relayout));
     this.load.setPath('assets/');
-    this.load.multiatlas(ATLAS, 'sprites/atlas.json', 'assets/sprites/'); // путь картинок не наследует setPath
-    for (const id of MAP_IDS) this.load.image(MAPS[id].bg, `sprites/${MAPS[id].bg}.png`);   // фоны всех карт (фон сакуры — ещё и фон меню)
+    // ?v=версия: после релиза кэш service worker не подсунет старый атлас к новому коду (иначе вместо
+    // новых кадров Phaser рисует целые листы атласа). Картинки атласа помечены хэшем прямо в atlas.json.
+    const v = `?v=${VERSION}`;
+    this.load.multiatlas(ATLAS, `sprites/atlas.json${v}`, 'assets/sprites/'); // путь картинок не наследует setPath
+    for (const id of MAP_IDS) this.load.image(MAPS[id].bg, `sprites/${MAPS[id].bg}.png${v}`);   // фоны всех карт (фон сакуры — ещё и фон меню)
     this.load.image('keyart', 'art/keyart.webp');
     this.load.setPath('');
-    for (const k of TKEYS) this.load.image(`icon_tower_${k}`, icon.tower(k));
-    for (const k of EORDER) this.load.image(`icon_enemy_${k}`, icon.enemy(k));
+    for (const k of TKEYS) this.load.image(`icon_tower_${k}`, icon.tower(k) + v);
+    for (const k of EORDER) this.load.image(`icon_enemy_${k}`, icon.enemy(k) + v);
+    for (const id of MAP_IDS) { const M = MAPS[id]; if (M.skin) for (const k of Object.keys(M.names || {})) this.load.image(`icon_enemy_${M.skin}_${k}`, `assets/icons/enemy_${M.skin}_${k}.png${v}`); }
     this.load.setPath('assets/');
     // звуки и музыка ElevenLabs (MP3); музыка грузится отдельно и не задерживает старт
     for (const k of SFX_KEYS) this.load.audio(k, `audio/${k}.mp3`);

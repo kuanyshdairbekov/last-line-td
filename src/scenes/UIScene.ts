@@ -9,7 +9,7 @@ import { audio } from '../audio';
 import { Button, Stat, text, panel, iconImg, fitImage } from '../ui/widgets';
 import { C } from '../ui/theme';
 import { openSettings, openHowTo, confirm, openInstallHint, openLeaderboard, openNameEntry, openReport, bestKey } from '../ui/screens';
-import { MAP } from '../game/path';
+import { MAP, enemyName } from '../game/path';
 import { Modal } from '../ui/panels';
 import { submitScore, hasName, errorText } from '../net/leaderboard';
 import { diag } from '../diag';
@@ -217,7 +217,7 @@ export class UIScene extends Phaser.Scene {
     const lbl = text(this, 8, h / 2, 'След.:', 11 * u, { color: C.muted }).setOrigin(0, 0.5); cont.add(lbl);
     x = 14 + lbl.width;
     for (const k of items) {
-      cont.add(fitImage(this.add.image(x + h / 2, h / 2, `icon_enemy_${k}`), h * 1.1, h * 1.1));
+      cont.add(fitImage(this.add.image(x + h / 2, h / 2, MAP.skin && this.textures.exists(`icon_enemy_${MAP.skin}_${k}`) ? `icon_enemy_${MAP.skin}_${k}` : `icon_enemy_${k}`), h * 1.1, h * 1.1));
       const t = text(this, x + h + 1, h / 2, `×${c[k]}`, 11.5 * u, { display: true }).setOrigin(0, 0.5); cont.add(t);
       x += h + t.width + 7;
     }
@@ -341,13 +341,13 @@ export class UIScene extends Phaser.Scene {
   }
   private waveTip() {
     const S = this.S, n = Math.min(MAXW, S.wave + 1), c = waveComp(n);
-    const list = EORDER.filter(k => c[k]).map(k => `${ENEMY[k].name} ×${c[k]}${ENEMY[k].armor ? ' (броня)' : ''}`).join('\n');
+    const list = EORDER.filter(k => c[k]).map(k => `${enemyName(k)} ×${c[k]}${ENEMY[k].armor ? ' (броня)' : ''}`).join('\n');
     this.tipAt(`Волна ${n}`, list + (S.active && !S.queue.length ? `\nДосрочный вызов: +${15 + 2 * (S.wave + 1)} золота` : !S.active && S.next > 0 ? `\nНачнётся сама через ${Math.ceil(S.next)} с` : ''), this.waveBtn);
   }
   showEnemyInfo(e: Enemy) {
-    const L = layout(), p = worldToScreen(L, e.x, e.y), E = ENEMY[e.type];
+    const L = layout(), p = worldToScreen(L, e.x, e.y);
     const body = `Здоровье ${Math.ceil(e.hp)} / ${e.max}${e.armor ? `\nБроня ${e.armor}` : ''}\nСкорость ${Math.round(e.sp)} · награда ${e.rew}${e.slowT > 0 ? '\nЗамедлен' : ''}${e.type === 'healer' ? '\nЛечит соседей' : ''}`;
-    this.tipAt(E.name, body, { x: p.x - 10, y: p.y - 16, w: 20, h: 20 });
+    this.tipAt(enemyName(e.type), body, { x: p.x - 10, y: p.y - 16, w: 20, h: 20 });
   }
   toast(msg: string) {
     this.toastBox?.destroy();

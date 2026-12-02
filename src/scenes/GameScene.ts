@@ -58,6 +58,10 @@ export class GameScene extends Phaser.Scene {
     const atlas = this.textures.get(ATLAS);
     this.xmasEnemy = new Set<EnemyType>();
     if (MAP.winter) for (const k of Object.keys(ENEMY_LIFT) as EnemyType[]) if (atlas.has(`e_xmas_${k}_0`)) this.xmasEnemy.add(k);
+    // свои облики врагов карты (пустыня — налётчики); если кадров нет в атласе — обычные враги
+    this.skinFrame = {};
+    if (MAP.skin) for (const k of Object.keys(ENEMY_LIFT) as EnemyType[]) if (atlas.has(`e_${MAP.skin}_${k}_0`)) this.skinFrame[k] = `e_${MAP.skin}_${k}_`;
+    this.dust = MAP.id === 'desert' && atlas.has('dust');
     this.pool = new ImagePool(this);
     this.texts = new TextPool(this, { fontFamily: 'Rubik, "M PLUS Rounded 1c", sans-serif', fontSize: '13px', fontStyle: '800', color: '#ffd36a', stroke: '#2a1a3d', strokeThickness: 3.4 });
     this.under = this.add.graphics().setDepth(D.under);
@@ -192,6 +196,8 @@ export class GameScene extends Phaser.Scene {
   private resumeData: SaveData | null = null;
   private saveKey = '';
   private xmasEnemy = new Set<EnemyType>();
+  private skinFrame: Partial<Record<EnemyType, string>> = {};
+  private dust = false;
   init(data: { resume?: boolean; map?: MapId }) {
     this.resumeData = data?.resume ? readSave() : null;
     // карта выбирается до создания симуляции: от неё зависят путь, препятствия и состав волн
@@ -315,7 +321,7 @@ export class GameScene extends Phaser.Scene {
       P.get('snowflake', sx, sy, D.petals).setRotation(tm + i).setScale(0.5 * (0.7 + (i % 3) * 0.25));
     }
     // песчаная позёмка на пустынной карте
-    else if (!low && MAP.id === 'desert') for (let i = 0; i < 34; i++) {
+    else if (!low && this.dust) for (let i = 0; i < 34; i++) {
       const sx = ((i * 89 + tm * (34 + (i % 5) * 9)) % (W + 40)) - 20;
       const sy = ((i * 47.9 + tm * (3 + (i % 3) * 2)) % H) + Math.sin(tm * 1.7 + i * 0.8) * 6;
       P.get('dust', sx, sy, D.petals).setRotation(Math.sin(tm + i) * 0.4).setScale(0.5 * (0.7 + (i % 4) * 0.2)).setAlpha(0.55 + (i % 3) * 0.15);
@@ -426,7 +432,7 @@ export class GameScene extends Phaser.Scene {
     if (ty === 'healer') P.get('e_aura', e.x, e.y, D.under).setAlpha(0.16 + 0.08 * Math.sin(tm * 4));
     const ph = e.fly ? tm * 5 + e.ph : e.dist * 0.2 + e.ph;
     const fr = cyc(ph, ENEMY_FRAMES);
-    P.get(`e_${ty}_${fr}`, e.x, e.y, depth).setFlipX(e.fc < 0);
+    P.get(`${this.skinFrame[ty] ?? `e_${ty}_`}${fr}`, e.x, e.y, depth).setFlipX(e.fc < 0);
     if (this.xmasEnemy.has(ty)) P.get(`e_xmas_${ty}_${fr}`, e.x, e.y, depth + 0.005).setFlipX(e.fc < 0);
     if (e.hit > 0) P.get('fx_dot', e.x, e.y - lift - 3 * k, depth + 0.01).setAlpha(0.55).setScale(0.5 * 9 * k / 16);
     if (e.slowT > 0) P.get(`e_slow_${ty}`, e.x, e.y - lift - 3 * k, depth + 0.02).setRotation(tm * 2);
